@@ -4,8 +4,9 @@ import static org.yamcs.jsle.Constants.*;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.yamcs.jsle.CcsdsTime;
 import org.yamcs.jsle.Constants;
@@ -60,7 +61,20 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
 
     private volatile long cltuBufferAvailable;
 
-    private AtomicInteger nextCltuId = new AtomicInteger(1);
+    // guards nextCltuId, outstandingTransfers and rewindTo.
+    // No monitor is called while holding it (the monitors may hold their own locks while calling transferCltu).
+    private final Object cltuIdLock = new Object();
+    private int nextCltuId = 1;
+    // number of CLTUs passed to transferCltu for which the return has not been received yet
+    private int outstandingTransfers = 0;
+    // if >=0, a CLTU has been rejected and nextCltuId has to be set back to this value
+    // once all the outstanding transfers have been returned
+    private int rewindTo = -1;
+
+    // invoke id -> cltu id of the CLTU-TRANSFER-DATA invocations waiting for their return.
+    // The return contains the cltu id expected next by the provider, not the id of the CLTU it refers to.
+    // Accessed only from the channel event loop.
+    private final Map<Integer, Integer> pendingTransfers = new HashMap<>();
 
     public CltuServiceUserHandler(Isp1Authentication auth, SleAttributes attr) {
         super(auth, attr);
@@ -111,8 +125,16 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
      *            {@link CltuSleMonitor#onAsyncNotify(CltuAsyncNotifyInvocation)}
      * 
      * @return return the cltu id which is the identification number that will be provided back in the
-     *         {@link CltuSleMonitor#onAsyncNotify(CltuAsyncNotifyInvocation)}
-     * 
+     *         {@link CltuSleMonitor#onAsyncNotify(CltuAsyncNotifyInvocation)},
+     *         {@link CltuSleMonitor#onPositiveTransfer(int)} and {@link CltuSleMonitor#onNegativeTransfer}.
+     *         <p>
+     *         The provider increments the expected cltu id only for the accepted CLTUs (CCSDS 912.1-B-5 3.6.2.5.1),
+     *         so after a rejection the id of the rejected CLTU is given to the next CLTU.
+     * @throws IllegalStateException
+     *             if the channel is not active or if a previous CLTU has been rejected and the returns for the CLTUs
+     *             sent after it have not all been received yet. Those CLTUs are rejected by the provider as out of
+     *             sequence, and so would be any CLTU sent in the meantime; the transfer is possible again once their
+     *             returns have been received.
      */
     public int transferCltu(byte[] cltu, CcsdsTime earliestTransmissionTime,
             CcsdsTime latestTransmissionTime, long delayMicrosec, boolean produceReport) {
@@ -121,10 +143,18 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
             throw new IllegalStateException("channel is not active");
         }
 
-        int id = nextCltuId.getAndIncrement();
-        channelHandlerContext.executor().execute(() -> sendTransferData(cltu, earliestTransmissionTime,
-                latestTransmissionTime, delayMicrosec, produceReport, id));
-        return id;
+        synchronized (cltuIdLock) {
+            if (rewindTo >= 0) {
+                throw new IllegalStateException("a CLTU has been rejected, waiting for the returns of the "
+                        + outstandingTransfers + " CLTU(s) sent after it");
+            }
+            int id = nextCltuId++;
+            outstandingTransfers++;
+            // queued while holding the lock such that the CLTUs are sent in the order of their ids
+            channelHandlerContext.executor().execute(() -> sendTransferData(cltu, earliestTransmissionTime,
+                    latestTransmissionTime, delayMicrosec, produceReport, id));
+            return id;
+        }
     }
 
     /**
@@ -188,7 +218,9 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
         CltuUserToProviderPdu cutp = new CltuUserToProviderPdu();
 
         CltuTransferDataInvocation ctdi = new CltuTransferDataInvocation();
-        ctdi.setInvokeId(getInvokeId());
+        InvokeId invokeId = getInvokeId();
+        ctdi.setInvokeId(invokeId);
+        pendingTransfers.put(invokeId.intValue(), cltuId);
 
         ctdi.setCltuIdentification(new CltuIdentification(cltuId));
         ctdi.setEarliestTransmissionTime(CcsdsTime.toSleConditional(earliestTransmissionTime, sleVersion));
@@ -210,12 +242,39 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
         }
         this.cltuBufferAvailable = cltuTransferDataReturn.getCltuBufferAvailable().longValue();
 
+        // the cltu id expected next by the provider (CCSDS 912.1-B-5 3.6.2.5.2)
+        int expectedId = cltuTransferDataReturn.getCltuIdentification().intValue();
+        Integer sentId = pendingTransfers.remove(cltuTransferDataReturn.getInvokeId().intValue());
+
         Result r = cltuTransferDataReturn.getResult();
+        if (sentId == null) {
+            logger.warn("Received CLTU transfer data return for unknown invoke id {}",
+                    cltuTransferDataReturn.getInvokeId());
+        } else {
+            synchronized (cltuIdLock) {
+                outstandingTransfers--;
+                // The provider increments its expected id only for the accepted CLTUs (3.6.2.5.1), so after a
+                // rejection the rejected id has to be sent again, otherwise all the following CLTUs are rejected as
+                // out of sequence until the next START.
+                // The CLTUs already sent after the rejected one are rejected as out of sequence (with an id different
+                // from the expected one). We wait for their returns before going back, otherwise their ids would be
+                // given to new CLTUs while still in use, and the user could not tell the two apart.
+                if (r.getNegativeResult() != null && sentId == expectedId) {
+                    logger.debug("CLTU {} rejected, its id will be reused", sentId);
+                    rewindTo = expectedId;
+                }
+                if (rewindTo >= 0 && outstandingTransfers == 0) {
+                    nextCltuId = rewindTo;
+                    rewindTo = -1;
+                }
+            }
+        }
+
         if (r.getPositiveResult() != null) {
-            int cltuId = cltuTransferDataReturn.getCltuIdentification().intValue() - 1;
+            int cltuId = sentId != null ? sentId : expectedId - 1;
             monitors.forEach(m -> ((CltuSleMonitor) m).onPositiveTransfer(cltuId));
         } else if (r.getNegativeResult() != null) {
-            int cltuId = cltuTransferDataReturn.getCltuIdentification().intValue();
+            int cltuId = sentId != null ? sentId : expectedId;
             monitors.forEach(m -> ((CltuSleMonitor) m).onNegativeTransfer(cltuId, r.getNegativeResult()));
         } else {
             logger.error("Received CLTRU transfer data return withotu positive or negative result {}",
@@ -312,7 +371,11 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
         CltuUserToProviderPdu cutp = new CltuUserToProviderPdu();
 
         CltuStartInvocation csi = new CltuStartInvocation();
-        csi.setFirstCltuIdentification(new CltuIdentification(nextCltuId.get()));
+        synchronized (cltuIdLock) {
+            // START sets the id expected by the provider, no need to go back anymore
+            rewindTo = -1;
+            csi.setFirstCltuIdentification(new CltuIdentification(nextCltuId));
+        }
         csi.setInvokeId(new InvokeId(1));
         csi.setInvokerCredentials(getNonBindCredentials());
 

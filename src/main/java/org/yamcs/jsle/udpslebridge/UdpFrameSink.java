@@ -10,6 +10,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.yamcs.jsle.CcsdsTime;
+import org.yamcs.jsle.Constants.CltuProductionStatus;
 import org.yamcs.jsle.Constants.CltuThrowEventDiagnostics;
 import org.yamcs.jsle.Constants.ForwardDuStatus;
 import org.yamcs.jsle.provider.CltuParameters;
@@ -84,19 +85,43 @@ public class UdpFrameSink implements FrameSink {
             return ur;
         }
     }
+    /**
+     * Event identifiers used to simulate ground station conditions (they have no meaning in the standard).
+     */
+    public static final int EVENT_PRODUCTION_INTERRUPTED = 100;
+    public static final int EVENT_PRODUCTION_HALTED = 101;
+    public static final int EVENT_PRODUCTION_OPERATIONAL = 102;
+
+    volatile CltuServiceProvider csp;
+
     @Override
     public CltuThrowEventDiagnostics throwEvent(int evId, byte[] eventQualifier) {
         String evq = new String(eventQualifier);
         logger.info("Received throw event id: " + evId + " qualifier: " + evq);
-        if (evId > 4) {
-            return CltuThrowEventDiagnostics.noSuchEvent;
+        CltuServiceProvider _csp = csp;
+        switch (evId) {
+        case EVENT_PRODUCTION_INTERRUPTED:
+        case EVENT_PRODUCTION_HALTED:
+        case EVENT_PRODUCTION_OPERATIONAL:
+            if (_csp == null) {
+                return CltuThrowEventDiagnostics.noSuchEvent;
+            }
+            _csp.setProductionStatus(evId == EVENT_PRODUCTION_INTERRUPTED ? CltuProductionStatus.interrupted
+                    : evId == EVENT_PRODUCTION_HALTED ? CltuProductionStatus.halted
+                            : CltuProductionStatus.operational);
+            return null;
+        default:
+            if (evId > 4) {
+                return CltuThrowEventDiagnostics.noSuchEvent;
+            }
+            // TODO change bitrate?
+            return null;// ok
         }
-        // TODO change bitrate?
-        return null;// ok
     }
 
     @Override
     public int start(CltuServiceProvider csp) {
+        this.csp = csp;
         this.cltuParameters = csp.getParameters();
         // TODO set the bitrate in the cltuParameters or the other way around?
         return -1;// ok

@@ -4,9 +4,9 @@ import static org.yamcs.jsle.Constants.*;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.PriorityQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import org.yamcs.jsle.CcsdsTime;
@@ -77,13 +77,24 @@ public class CltuServiceProvider implements SleService {
     FrameSink cltuUplinker;
     private final CltuServiceState cltuStatusReport = new CltuServiceState();
 
-    PriorityQueue<TimedQueuedCltu> timedCltus = new PriorityQueue<TimedQueuedCltu>();
+    // accessed from the netty thread (adding, discarding) and from the queue runner (polling)
+    PriorityBlockingQueue<TimedQueuedCltu> timedCltus = new PriorityBlockingQueue<TimedQueuedCltu>();
     BlockingQueue<QueuedCltu> cltus = new LinkedBlockingQueue<QueuedCltu>();
     private long minimumDelayTimeMicrosec;
     private final CltuParameters cltuParameters = new CltuParameters();
 
     int expectedCltuId;
-    State state;
+    volatile State state;
+
+    // set after 'sldu expired', 'production interrupted' or 'production halted'; further CLTU-TRANSFER-DATA
+    // invocations are rejected with 'unable to process' until the next CLTU-STOP (CCSDS 912.1-B-5 3.7.2.3)
+    private volatile boolean blocked;
+
+    // 0 = abort (buffered CLTUs discarded on protocol abort), 1 = continue (CCSDS 912.1-B-5 4.1.5.3)
+    private int protocolAbortMode = 0;
+
+    public static final int PROTOCOL_ABORT_MODE_ABORT = 0;
+    public static final int PROTOCOL_ABORT_MODE_CONTINUE = 1;
 
     final static QueuedCltu SIGNAL_TQC = new QueuedCltu();
     SleProvider sleProvider;
@@ -93,6 +104,25 @@ public class CltuServiceProvider implements SleService {
 
     public CltuServiceProvider(FrameSink frameSink) {
         this.cltuUplinker = frameSink;
+    }
+
+    /**
+     * Sets the size in octets of the CLTU buffer (default 1 MiB). CLTUs that do not fit in the remaining space are
+     * rejected with 'unable to store'.
+     */
+    public void setBufferSize(long bufferSize) {
+        synchronized (cltuStatusReport) {
+            cltuStatusReport.cltuBufferAvailable = bufferSize;
+        }
+    }
+
+    /**
+     * Sets the protocol-abort-mode: {@link #PROTOCOL_ABORT_MODE_ABORT} (default) or
+     * {@link #PROTOCOL_ABORT_MODE_CONTINUE}.
+     */
+    public void setProtocolAbortMode(int protocolAbortMode) {
+        this.protocolAbortMode = protocolAbortMode;
+        cltuParameters.setProtocolAbortMode(protocolAbortMode);
     }
 
     @Override
@@ -145,6 +175,7 @@ public class CltuServiceProvider implements SleService {
         }
 
         state = State.ACTIVE;
+        blocked = false;
         cltuStatusReport.prodStatus = CltuProductionStatus.operational;
         CltuStartReturn.Result.PositiveResult pr = new CltuStartReturn.Result.PositiveResult();
         pr.setStartRadiationTime(CcsdsTime.toSle(CcsdsTime.now(), sleVersion));
@@ -196,11 +227,14 @@ public class CltuServiceProvider implements SleService {
         qc.cltuId = cltuTransferDataInvocation.getCltuIdentification().intValue();
         qc.latestTransmissionTime = CcsdsTime.fromSle(cltuTransferDataInvocation.getLatestTransmissionTime());
         qc.delayTimeMicrosec = cltuTransferDataInvocation.getDelayTime().longValue();
-        qc.report = cltuTransferDataInvocation.getSlduRadiationNotification().intValue() == 1;
+        // SlduStatusNotification: produceNotification (0), doNotProduceNotification (1)
+        qc.report = cltuTransferDataInvocation.getSlduRadiationNotification().intValue() == 0;
         qc.cltuData = cltuTransferDataInvocation.getCltuData().value;
         qc.queued = now;
 
-        if (qc.latestTransmissionTime != null && qc.latestTransmissionTime.compareTo(now) < 0) {
+        if (blocked || cltuStatusReport.prodStatus != CltuProductionStatus.operational) {
+            result = 0; // unable to process (3.6.2.13.1 b)
+        } else if (qc.latestTransmissionTime != null && qc.latestTransmissionTime.compareTo(now) < 0) {
             result = 5;// late sdlu
         } else if (ett != null && qc.latestTransmissionTime != null && ett.compareTo(qc.latestTransmissionTime) > 0) {
             result = 3; // inconsistentTimeRange
@@ -208,14 +242,14 @@ public class CltuServiceProvider implements SleService {
             result = 6;// invalid delay time
         } else if (qc.cltuId != expectedCltuId) {
             result = 2; // out of seq
-        } else if (qc.cltuData.length > cltuStatusReport.cltuBufferAvailable) {
+        } else if (!reserveBuffer(qc.cltuData.length)) {
             result = 1; // unable to store
         }
 
         CltuTransferDataReturn ctdr = new CltuTransferDataReturn();
         ctdr.setPerformerCredentials(sleProvider.getNonBindCredentials());
         ctdr.setInvokeId(cltuTransferDataInvocation.getInvokeId());
-        ctdr.setCltuBufferAvailable(new BufferSize(cltuStatusReport.cltuBufferAvailable));
+        ctdr.setCltuBufferAvailable(new BufferSize(getBufferAvailable()));
 
         Result r = new Result();
         if (result < 0) {// ok
@@ -228,6 +262,7 @@ public class CltuServiceProvider implements SleService {
             }
             cltuParameters.setExpectedCltuId(++expectedCltuId);
         } else {
+            logger.debug("Rejecting CLTU {} (expected {}) with diagnostic {}", qc.cltuId, expectedCltuId, result);
             DiagnosticCltuTransferData d = new DiagnosticCltuTransferData();
             d.setSpecific(new BerInteger(result));
             r.setNegativeResult(d);
@@ -248,9 +283,14 @@ public class CltuServiceProvider implements SleService {
         ack.setInvokeId(sleStopInvocation.getInvokeId());
         SleAcknowledgement.Result result = new SleAcknowledgement.Result();
         if (state == State.ACTIVE) {
-            queueRunner.interrupt();
             state = State.READY;
+            blocked = false;
             cltuStatusReport.prodStatus = CltuProductionStatus.configured;
+            // the CLTUs for which the radiation has not begun are discarded; the one being radiated is completed and
+            // reported (3.5.3.1), so the queue runner is not interrupted, only woken up if waiting
+            int n = discardBuffered();
+            logger.debug("CLTU-STOP: discarded {} buffered CLTUs", n);
+            cltus.add(SIGNAL_TQC);
 
             int x = cltuUplinker.stop(this);
             if (x > 0) {
@@ -329,11 +369,116 @@ public class CltuServiceProvider implements SleService {
             cltuStatusReport.cltuLastOkTime = ur.stopTime;
             cltuStatusReport.numCltuRadiated++;
         }
-        cltuStatusReport.cltuBufferAvailable += qc.cltuData.length;
+        releaseBuffer(qc.cltuData.length);
+
+        // 'cltu radiated' only if the radiation completed and a report was requested (3.7.2.3 a)
+        if (ur.cltuStatus == ForwardDuStatus.radiated && qc.report) {
+            CltuNotification cn = new CltuNotification();
+            cn.setCltuRadiated(BER_NULL);
+            sendCltuAsyncNotify(cn);
+        }
+    }
+
+    /**
+     * Called by the queue runner when the radiation of a CLTU did not begin before its latest-radiation-time
+     * (3.7.2.3 b): the buffer is discarded and the service is blocked until the next CLTU-STOP
+     */
+    private void cltuExpired(QueuedCltu qc) {
+        logger.info("CLTU {} expired before radiation", qc.cltuId);
+        cltuStatusReport.cltuLastProcessedId = qc.cltuId;
+        cltuStatusReport.cltuLastProcessedRadiationTime = null;
+        cltuStatusReport.cltuLastProcesseStatus = ForwardDuStatus.expired;
+        cltuStatusReport.numCltuProcessed++;
+        releaseBuffer(qc.cltuData.length);
+        blocked = true;
+        discardBuffered();
 
         CltuNotification cn = new CltuNotification();
-        cn.setCltuRadiated(BER_NULL);
+        cn.setSlduExpired(BER_NULL);
         sendCltuAsyncNotify(cn);
+    }
+
+    /**
+     * Changes the production status. Intended for simulation of the ground station conditions:
+     * <ul>
+     * <li>interrupted or halted: no further CLTUs are radiated, the buffered CLTUs are discarded and, in state active,
+     * further CLTU-TRANSFER-DATA invocations are rejected with 'unable to process' until the next CLTU-STOP
+     * (3.7.2.3 c, d).</li>
+     * <li>operational: the user is notified; the service remains blocked until the next CLTU-STOP (3.7.2.3 e).</li>
+     * </ul>
+     */
+    public void setProductionStatus(CltuProductionStatus newStatus) {
+        CltuProductionStatus oldStatus = cltuStatusReport.prodStatus;
+        if (newStatus == oldStatus) {
+            return;
+        }
+        logger.info("Production status changed from {} to {}", oldStatus, newStatus);
+        cltuStatusReport.prodStatus = newStatus;
+        CltuNotification cn = new CltuNotification();
+        switch (newStatus) {
+        case interrupted:
+        case halted:
+            if (state == State.ACTIVE) {
+                blocked = true;
+            }
+            discardBuffered();
+            if (newStatus == CltuProductionStatus.interrupted) {
+                cn.setProductionInterrupted(BER_NULL);
+            } else {
+                cn.setProductionHalted(BER_NULL);
+            }
+            break;
+        case operational:
+            cn.setProductionOperational(BER_NULL);
+            break;
+        default:
+            return;
+        }
+        if (state == State.ACTIVE || state == State.READY) {
+            sendCltuAsyncNotify(cn);
+        }
+    }
+
+    /**
+     * Removes the CLTUs waiting in the buffer (the one being radiated, if any, is not affected) and returns their
+     * number.
+     */
+    private int discardBuffered() {
+        int n = 0;
+        QueuedCltu qc;
+        while ((qc = cltus.poll()) != null) {
+            if (qc != SIGNAL_TQC) {
+                releaseBuffer(qc.cltuData.length);
+                n++;
+            }
+        }
+        while ((qc = timedCltus.poll()) != null) {
+            releaseBuffer(qc.cltuData.length);
+            n++;
+        }
+        return n;
+    }
+
+    private boolean reserveBuffer(int length) {
+        synchronized (cltuStatusReport) {
+            if (length > cltuStatusReport.cltuBufferAvailable) {
+                return false;
+            }
+            cltuStatusReport.cltuBufferAvailable -= length;
+            return true;
+        }
+    }
+
+    private void releaseBuffer(int length) {
+        synchronized (cltuStatusReport) {
+            cltuStatusReport.cltuBufferAvailable += length;
+        }
+    }
+
+    private long getBufferAvailable() {
+        synchronized (cltuStatusReport) {
+            return cltuStatusReport.cltuBufferAvailable;
+        }
     }
 
     private void sendCltuAsyncNotify(CltuNotification cltuNotification) {
@@ -389,7 +534,7 @@ public class CltuServiceProvider implements SleService {
         csri.setNumberOfCltusProcessed(new NumberOfCltusProcessed(cltuStatusReport.numCltuProcessed));
         csri.setNumberOfCltusRadiated(new NumberOfCltusRadiated(cltuStatusReport.numCltuRadiated));
         // cltu-buffer-available
-        csri.setCltuBufferAvailable(new BufferSize(cltuStatusReport.cltuBufferAvailable));
+        csri.setCltuBufferAvailable(new BufferSize(getBufferAvailable()));
 
         logger.debug("Sending CltuStatusReportInvocation {}", csri);
 
@@ -425,12 +570,32 @@ public class CltuServiceProvider implements SleService {
         return cltuLastOk;
     }
 
+    /**
+     * Called when the association is terminated by a protocol abort or a peer abort.
+     * <p>
+     * With the protocol-abort-mode 'abort' the buffered CLTUs are discarded; with 'continue' they keep being radiated
+     * (4.1.5.3). In both cases a CLTU being radiated is completed (2.6.4.4).
+     */
     @Override
     public void abort() {
-        if (queueRunner != null) {
-            queueRunner.interrupt();
+        if (state != State.ACTIVE) {
+            return;
         }
+        if (protocolAbortMode == PROTOCOL_ABORT_MODE_CONTINUE) {
+            logger.info("Association aborted, protocol-abort-mode is continue: {} buffered CLTUs will still be radiated",
+                    cltus.size() + timedCltus.size());
+            continueAfterAbort = true;
+            return;
+        }
+        state = State.UNBOUND;
+        int n = discardBuffered();
+        logger.info("Association aborted: discarded {} buffered CLTUs", n);
+        cltus.add(SIGNAL_TQC);
     }
+
+    // set when the association has been aborted with the protocol-abort-mode 'continue'; the queue runner
+    // continues to radiate the buffered CLTUs and stops when the buffer is empty
+    private volatile boolean continueAfterAbort = false;
 
     @Override
     public void unbind() {
@@ -441,15 +606,20 @@ public class CltuServiceProvider implements SleService {
      * This runs in a separated thread
      */
     private void runUplinkQueue() {
-        while (state == State.ACTIVE) {
+        Thread me = Thread.currentThread();
+        while (isRunner(me)) {
+            if (continueAfterAbort && cltus.isEmpty() && timedCltus.isEmpty()) {
+                logger.info("All CLTUs buffered at the abort have been radiated");
+                return;
+            }
             CcsdsTime now = CcsdsTime.now();
-            long timeToSleep = Long.MAX_VALUE;
+            long timeToSleep = continueAfterAbort ? 100 : Long.MAX_VALUE;
 
             TimedQueuedCltu tqc = timedCltus.poll();
             if (tqc != null) {
                 timeToSleep = delta(tqc.earliestTransmissionTime, now);
                 if (timeToSleep < 0) {
-                    uplinkCltu(tqc);
+                    uplinkCltu(tqc, me);
                     continue;
                 }
             }
@@ -460,13 +630,26 @@ public class CltuServiceProvider implements SleService {
                 return;
             }
             if (qc == null) {
-                uplinkCltu(tqc);
-            } else if (qc == SIGNAL_TQC) {// this means that a new Timed CLTU has been put in the TimedQueuedCltu
-                timedCltus.add(tqc);
+                if (tqc != null) {
+                    uplinkCltu(tqc, me);
+                }
+            } else if (qc == SIGNAL_TQC) {
+                // a new timed CLTU has been queued, or the state changed
+                if (tqc != null) {
+                    timedCltus.add(tqc);
+                }
             } else {
-                uplinkCltu(qc);
+                if (tqc != null) {
+                    timedCltus.add(tqc);
+                }
+                uplinkCltu(qc, me);
             }
         }
+    }
+
+    // the thread is the queue runner of the current START (a previous one may still complete a CLTU after a STOP)
+    private boolean isRunner(Thread t) {
+        return queueRunner == t && (state == State.ACTIVE || continueAfterAbort);
     }
 
     // returns t1-t2 in milliseconds
@@ -475,9 +658,25 @@ public class CltuServiceProvider implements SleService {
                 + (t1.getPicosecInDay() - t2.getPicosecInDay()) / 1000_000_000;
     }
 
-    private void uplinkCltu(QueuedCltu qc) {
+    private void uplinkCltu(QueuedCltu qc, Thread me) {
+        if (!isRunner(me)) {
+            // discarded (STOP, abort or production interruption) after we took it from the queue
+            releaseBuffer(qc.cltuData.length);
+            return;
+        }
+        if (qc.latestTransmissionTime != null && qc.latestTransmissionTime.compareTo(CcsdsTime.now()) < 0) {
+            cltuExpired(qc);
+            return;
+        }
         UplinkResult ur = cltuUplinker.uplink(qc.cltuData);
         cltuRadiated(qc, ur);
+
+        // 'buffer empty', but not if the buffer was emptied by a STOP or a production interruption (3.7.2.3 f)
+        if (isRunner(me) && !continueAfterAbort && !blocked && cltus.isEmpty() && timedCltus.isEmpty()) {
+            CltuNotification cn = new CltuNotification();
+            cn.setBufferEmpty(BER_NULL);
+            sendCltuAsyncNotify(cn);
+        }
     }
 
     static class CltuServiceState {
@@ -493,7 +692,7 @@ public class CltuServiceProvider implements SleService {
         int numCltuReceived;
         int numCltuProcessed;
         int numCltuRadiated;
-        int cltuBufferAvailable = 1024 * 1024;
+        long cltuBufferAvailable = 1024 * 1024;
     }
 
     static class QueuedCltu {

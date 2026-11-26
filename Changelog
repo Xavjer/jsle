@@ -1,3 +1,7 @@
+Version 1.1.2 (not yet released)
+- CLTU: after a rejected CLTU-TRANSFER-DATA, reuse the rejected cltu id once the returns of the CLTUs sent after it have been received; previously all the following CLTUs were rejected as out of sequence until the next START (#17). In the meantime transferCltu throws an IllegalStateException.
+- CLTU: onPositiveTransfer/onNegativeTransfer receive the id of the CLTU the return refers to (matched by invoke id), not the id expected by the provider.
+
 Version 1.1.1 released 25-Feb-2026
 - updated Netty library to be in line with the version used by Yamcs 5.12.3
 

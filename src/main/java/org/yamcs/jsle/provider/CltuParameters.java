@@ -231,6 +231,14 @@ public class CltuParameters {
         this.expectedCltuId = expectedCltuId;
     }
 
+    /**
+     * @param protocolAbortMode
+     *            0 = abort, 1 = continue
+     */
+    public void setProtocolAbortMode(int protocolAbortMode) {
+        this.protocolAbortMode = protocolAbortMode;
+    }
+
     public void setExpectedEventInvocationId(int expectedEventInvocationId) {
         this.expectedEventInvocationId = expectedEventInvocationId;
     }

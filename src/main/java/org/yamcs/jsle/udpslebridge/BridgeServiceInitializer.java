@@ -81,6 +81,19 @@ public class BridgeServiceInitializer implements ServiceInitializer {
 
     private ServiceInitResult createCltuProvider(String id) {
         CltuServiceProvider csp = new CltuServiceProvider(getFrameSink(id));
+        String bufferSize = properties.getProperty("service." + id + ".bufferSize");
+        if (bufferSize != null) {
+            csp.setBufferSize(Long.parseLong(bufferSize));
+        }
+        String pam = properties.getProperty("service." + id + ".protocolAbortMode", "abort");
+        if ("continue".equalsIgnoreCase(pam)) {
+            csp.setProtocolAbortMode(CltuServiceProvider.PROTOCOL_ABORT_MODE_CONTINUE);
+        } else if ("abort".equalsIgnoreCase(pam) || "flush".equalsIgnoreCase(pam)) {
+            csp.setProtocolAbortMode(CltuServiceProvider.PROTOCOL_ABORT_MODE_ABORT);
+        } else {
+            throw new ConfigurationException("Invalid value '" + pam + "' for service." + id
+                    + ".protocolAbortMode; use abort or continue");
+        }
         return positiveResponse(id, csp);
     }
 
