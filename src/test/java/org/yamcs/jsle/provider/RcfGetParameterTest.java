@@ -47,8 +47,9 @@ public class RcfGetParameterTest {
             assertEquals(1L, value(rcf, ParameterName.latencyLimit));
             assertNull(value(rcf, ParameterName.reportingCycle)); // periodic reporting off
             assertNotNull(((RequestedGvcId) value(rcf, ParameterName.requestedGvcid)).getUndefined());
-            assertTrue(((GvcIdSet) value(rcf, ParameterName.permittedGvcidSet)).getMasterChannelComposition()
-                    .isEmpty());
+            // J9: an empty set (any GVCID accepted) is no valid answer; the ESA SLE API aborted on it
+            assertTrue(rcf.loop.failure(rcf.user.getParameter(ParameterName.permittedGvcidSet.id()))
+                    .toString().contains("other reason"));
             assertEquals(30L, value(rcf, ParameterName.returnTimeoutPeriod));
 
             rcf.loop.complete(rcf.user.start(new GVCID(0, 100, 1)));

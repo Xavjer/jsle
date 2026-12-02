@@ -14,6 +14,7 @@ import org.yamcs.jsle.ParameterName;
 import com.beanit.jasn1.ber.types.BerInteger;
 
 import ccsds.sle.transfer.service.common.pdus.ReportingCycle;
+import ccsds.sle.transfer.service.common.types.Diagnostics;
 import ccsds.sle.transfer.service.common.types.IntPosShort;
 import ccsds.sle.transfer.service.rcf.incoming.pdus.RcfGetParameterInvocation;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturn;
@@ -92,8 +93,8 @@ public class RcfParameters {
 
     /**
      * Permits a master channel (virtual channel id -1, see {@link GVCID#toRcf()}) or a virtual channel to be
-     * requested in RCF-START. While none is permitted, any GVCID is accepted and the permitted-gvcid-set parameter is
-     * empty.
+     * requested in RCF-START. While none is permitted, any GVCID is accepted and GET-PARAMETER of the
+     * permitted-gvcid-set is answered with 'other reason'.
      */
     public void addPermittedGvcid(GVCID gvcid) {
         if (gvcid.getVcId() < -1 || gvcid.getVcId() > 63) {
@@ -131,6 +132,7 @@ public class RcfParameters {
         RcfGetParameter positiveResult = new RcfGetParameter();
         ParameterName name = parameterName(pn.intValue(), provider.getVersionNumber());
         boolean known = name != null;
+        boolean notConfigured = false;
         if (known) {
             switch (name) {
             case bufferSize:
@@ -164,6 +166,11 @@ public class RcfParameters {
                 positiveResult.setParMinReportingCycle(parMinReportingCycle);
                 break;
             case permittedGvcidSet:
+                if (permittedGvcids.isEmpty()) {
+                    // any GVCID is accepted: no set to give (an empty one is no valid answer)
+                    notConfigured = true;
+                    break;
+                }
                 ParPermittedGvcidSet parPermittedGvcidSet = new ParPermittedGvcidSet();
                 parPermittedGvcidSet.setParameterName(pn);
                 parPermittedGvcidSet.setParameterValue(permittedGvcidSet());
@@ -204,7 +211,11 @@ public class RcfParameters {
             }
         }
         Result res = new Result();
-        if (known) {
+        if (notConfigured) {
+            DiagnosticRcfGet negativeResult = new DiagnosticRcfGet();
+            negativeResult.setCommon(new Diagnostics(127)); // other reason
+            res.setNegativeResult(negativeResult);
+        } else if (known) {
             res.setPositiveResult(positiveResult);
         } else {
             DiagnosticRcfGet negativeResult = new DiagnosticRcfGet();

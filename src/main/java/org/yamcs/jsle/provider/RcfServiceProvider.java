@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.yamcs.jsle.CcsdsTime;
 import org.yamcs.jsle.GVCID;
@@ -83,6 +84,7 @@ public class RcfServiceProvider extends RacfServiceProvider {
     public void init(SleProvider provider) {
         this.provider = provider;
         this.state = State.READY;
+        statusReport.numFramesDelivered.set(0);
         this.sleVersion = provider.getVersionNumber();
     }
 
@@ -193,11 +195,11 @@ public class RcfServiceProvider extends RacfServiceProvider {
         RcfStatusReportInvocation rsri = new RcfStatusReportInvocation();
         rsri.setInvokerCredentials(provider.getNonBindCredentials());
 
-        rsri.setDeliveredFrameNumber(new IntUnsignedLong(statusReport.numFramesDelivered));
+        rsri.setDeliveredFrameNumber(new IntUnsignedLong(statusReport.numFramesDelivered.get() & 0xFFFFFFFFL));
 
         rsri.setFrameSyncLockStatus(new FrameSyncLockStatus(statusReport.frameSyncLockStatus.getId()));
         rsri.setCarrierLockStatus(new CarrierLockStatus(statusReport.carrierLockStatus.getId()));
-        rsri.setSubcarrierLockStatus(new CarrierLockStatus(statusReport.carrierLockStatus.getId()));
+        rsri.setSubcarrierLockStatus(new CarrierLockStatus(statusReport.subcarrierLockStatus.getId()));
         rsri.setSymbolSyncLockStatus(new SymbolLockStatus(statusReport.symbolLockStatus.getId()));
 
         rsri.setProductionStatus(new ccsds.sle.transfer.service.rcf.structures.RcfProductionStatus(
@@ -254,10 +256,11 @@ public class RcfServiceProvider extends RacfServiceProvider {
         fon.setAnnotatedFrame(rtdi);
         rtb.getFrameOrNotification().add(fon);
 
-        logger.trace("Sending RafTransferBuffer {}", rtb);
+        logger.trace("Sending RcfTransferBuffer {}", rtb);
         RcfProviderToUserPdu rptu = new RcfProviderToUserPdu();
         rptu.setRcfTransferBuffer(rtb);
         provider.sendMessage(rptu);
+        statusReport.numFramesDelivered.incrementAndGet();
     }
 
 
@@ -330,8 +333,8 @@ public class RcfServiceProvider extends RacfServiceProvider {
     }
 
     static class StatusReport {
-        int numErrorFreeFramesDelivered;
-        int numFramesDelivered;
+        // since BIND; counted by the threads of the frame source, read on the event loop
+        final AtomicLong numFramesDelivered = new AtomicLong();
         LockStatus frameSyncLockStatus = LockStatus.inLock;
         LockStatus symbolLockStatus = LockStatus.inLock;
         LockStatus carrierLockStatus = LockStatus.inLock;

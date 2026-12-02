@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.yamcs.jsle.CcsdsTime;
 import org.yamcs.jsle.State;
@@ -75,6 +76,8 @@ public class RafServiceProvider extends RacfServiceProvider {
     public void init(SleProvider provider) {
         this.provider = provider;
         this.state = State.READY;
+        statusReport.numFramesDelivered.set(0);
+        statusReport.numErrorFreeFramesDelivered.set(0);
         this.sleVersion = provider.getVersionNumber();
     }
 
@@ -184,12 +187,12 @@ public class RafServiceProvider extends RacfServiceProvider {
         RafStatusReportInvocation rsri = new RafStatusReportInvocation();
         rsri.setInvokerCredentials(provider.getNonBindCredentials());
 
-        rsri.setDeliveredFrameNumber(new IntUnsignedLong(statusReport.numFramesDelivered));
-        rsri.setErrorFreeFrameNumber(new IntUnsignedLong(statusReport.numErrorFreeFramesDelivered));
+        rsri.setDeliveredFrameNumber(new IntUnsignedLong(statusReport.numFramesDelivered.get() & 0xFFFFFFFFL));
+        rsri.setErrorFreeFrameNumber(new IntUnsignedLong(statusReport.numErrorFreeFramesDelivered.get() & 0xFFFFFFFFL));
 
         rsri.setFrameSyncLockStatus(new FrameSyncLockStatus(statusReport.frameSyncLockStatus.getId()));
         rsri.setCarrierLockStatus(new CarrierLockStatus(statusReport.carrierLockStatus.getId()));
-        rsri.setSubcarrierLockStatus(new CarrierLockStatus(statusReport.carrierLockStatus.getId()));
+        rsri.setSubcarrierLockStatus(new CarrierLockStatus(statusReport.subcarrierLockStatus.getId()));
         rsri.setSymbolSyncLockStatus(new SymbolLockStatus(statusReport.symbolLockStatus.getId()));
 
         rsri.setProductionStatus(new ccsds.sle.transfer.service.raf.structures.RafProductionStatus(
@@ -246,6 +249,10 @@ public class RafServiceProvider extends RacfServiceProvider {
         RafProviderToUserPdu rptu = new RafProviderToUserPdu();
         rptu.setRafTransferBuffer(rtb);
         provider.sendMessage(rptu);
+        statusReport.numFramesDelivered.incrementAndGet();
+        if (frameQuality == FrameQuality.good) {
+            statusReport.numErrorFreeFramesDelivered.incrementAndGet();
+        }
     }
 
     public void sendEof() {
@@ -296,8 +303,9 @@ public class RafServiceProvider extends RacfServiceProvider {
     }
 
     static class StatusReport {
-        int numErrorFreeFramesDelivered;
-        int numFramesDelivered;
+        // since BIND; counted by the threads of the frame source, read on the event loop
+        final AtomicLong numErrorFreeFramesDelivered = new AtomicLong();
+        final AtomicLong numFramesDelivered = new AtomicLong();
         LockStatus frameSyncLockStatus = LockStatus.inLock;
         LockStatus symbolLockStatus = LockStatus.inLock;
         LockStatus carrierLockStatus = LockStatus.inLock;
