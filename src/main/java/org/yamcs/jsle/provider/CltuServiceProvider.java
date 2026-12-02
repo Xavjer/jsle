@@ -10,10 +10,12 @@ import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import org.yamcs.jsle.CcsdsTime;
+import org.yamcs.jsle.GetParameterVersions;
 import org.yamcs.jsle.State;
 import org.yamcs.jsle.provider.FrameSink.UplinkResult;
 
 import com.beanit.jasn1.ber.BerTag;
+import com.beanit.jasn1.ber.types.BerType;
 import com.beanit.jasn1.ber.types.BerInteger;
 
 import ccsds.sle.transfer.service.cltu.incoming.pdus.CltuGetParameterInvocation;
@@ -22,6 +24,14 @@ import ccsds.sle.transfer.service.cltu.incoming.pdus.CltuThrowEventInvocation;
 import ccsds.sle.transfer.service.cltu.incoming.pdus.CltuTransferDataInvocation;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuAsyncNotifyInvocation;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturn;
+import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturnPduV1To3;
+import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturnPduV4;
+import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturnV1To3;
+import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturnV4;
+import ccsds.sle.transfer.service.cltu.structures.CltuGetParameter;
+import ccsds.sle.transfer.service.cltu.structures.CltuGetParameterV1To3;
+import ccsds.sle.transfer.service.cltu.structures.CltuGetParameterV4;
+import ccsds.sle.transfer.service.cltu.structures.DiagnosticCltuGetParameter;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuProviderToUserPdu;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuStartReturn;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuStatusReportInvocation;
@@ -35,7 +45,6 @@ import ccsds.sle.transfer.service.cltu.structures.CltuLastProcessed;
 import ccsds.sle.transfer.service.cltu.structures.CltuLastProcessed.CltuProcessed;
 import ccsds.sle.transfer.service.cltu.structures.CltuNotification;
 import ccsds.sle.transfer.service.cltu.structures.CltuStatus;
-import ccsds.sle.transfer.service.cltu.structures.CurrentReportingCycle;
 import ccsds.sle.transfer.service.cltu.structures.DiagnosticCltuStart;
 import ccsds.sle.transfer.service.cltu.structures.DiagnosticCltuThrowEvent;
 import ccsds.sle.transfer.service.cltu.structures.DiagnosticCltuTransferData;
@@ -84,6 +93,30 @@ public class CltuServiceProvider implements SleService {
     private final CltuParameters cltuParameters = new CltuParameters();
 
     int expectedCltuId;
+    // the event invocation identification of the last accepted CLTU-THROW-EVENT + 1
+    private long expectedEventInvocationId;
+
+    private final CltuParameters.ServiceState serviceState = new CltuParameters.ServiceState() {
+        @Override
+        public long expectedCltuId() {
+            return expectedCltuId;
+        }
+
+        @Override
+        public long expectedEventInvocationId() {
+            return expectedEventInvocationId;
+        }
+
+        @Override
+        public int protocolAbortMode() {
+            return protocolAbortMode;
+        }
+
+        @Override
+        public long minimumDelayTimeMicrosec() {
+            return minimumDelayTimeMicrosec;
+        }
+    };
     volatile State state;
 
     // set after 'sldu expired', 'production interrupted' or 'production halted'; further CLTU-TRANSFER-DATA
@@ -122,7 +155,6 @@ public class CltuServiceProvider implements SleService {
      */
     public void setProtocolAbortMode(int protocolAbortMode) {
         this.protocolAbortMode = protocolAbortMode;
-        cltuParameters.setProtocolAbortMode(protocolAbortMode);
     }
 
     @Override
@@ -130,6 +162,7 @@ public class CltuServiceProvider implements SleService {
         this.sleProvider = server;
         this.sleVersion = server.getVersionNumber();
         this.state = State.READY;
+        this.expectedEventInvocationId = 0;
     }
 
     @Override
@@ -260,7 +293,7 @@ public class CltuServiceProvider implements SleService {
             } else {
                 cltus.add(qc);
             }
-            cltuParameters.setExpectedCltuId(++expectedCltuId);
+            ++expectedCltuId;
         } else {
             logger.debug("Rejecting CLTU {} (expected {}) with diagnostic {}", qc.cltuId, expectedCltuId, result);
             DiagnosticCltuTransferData d = new DiagnosticCltuTransferData();
@@ -315,10 +348,11 @@ public class CltuServiceProvider implements SleService {
         int evId = cltuThrowEventInvocation.getEventIdentifier().intValue();
         byte[] eventQualifier = cltuThrowEventInvocation.getEventQualifier().value;
         CltuThrowEventReturn.Result res = new CltuThrowEventReturn.Result();
-        
+
         CltuThrowEventDiagnostics cted = cltuUplinker.throwEvent(evId, eventQualifier);
         if (cted == null) {
             res.setPositiveResult(BER_NULL);
+            expectedEventInvocationId = cltuThrowEventInvocation.getEventInvocationIdentification().longValue() + 1;
         } else {
             DiagnosticCltuThrowEvent diag = new DiagnosticCltuThrowEvent();
             diag.setSpecific(new BerInteger(cted.id()));
@@ -337,16 +371,60 @@ public class CltuServiceProvider implements SleService {
 
     private void processGetParameterInvocation(CltuGetParameterInvocation cltuGetParameterInvocation) {
         logger.debug("Received CltuGetParameterInvocation {}", cltuGetParameterInvocation);
+        sleProvider.verifyNonBindCredentials(cltuGetParameterInvocation.getInvokerCredentials());
         CltuGetParameterReturn ret = new CltuGetParameterReturn();
         ret.setPerformerCredentials(sleProvider.getNonBindCredentials());
         ret.setInvokeId(cltuGetParameterInvocation.getInvokeId());
-        CltuGetParameterReturn.Result res = cltuParameters.getParameter(cltuGetParameterInvocation.getCltuParameter());
+        ret.setResult(cltuParameters.getParameter(cltuGetParameterInvocation.getCltuParameter(), sleProvider,
+                serviceState));
+        logger.debug("Sending CltuGetParameterReturn {}", ret);
+        sleProvider.sendMessage(forVersion(ret, sleVersion));
+    }
 
-        ret.setResult(res);
+    /**
+     * The PDU that carries the return in the given version: the result CHOICE of versions 1 to 3 and 4 differs from
+     * that of version 5. A result that cannot be expressed in the version becomes 'other reason'.
+     */
+    static BerType forVersion(CltuGetParameterReturn ret, int version) {
+        if (version >= 5) {
+            CltuProviderToUserPdu cptu = new CltuProviderToUserPdu();
+            cptu.setCltuGetParameterReturn(ret);
+            return cptu;
+        }
+        CltuGetParameter positive = ret.getResult().getPositiveResult();
+        DiagnosticCltuGetParameter negative = ret.getResult().getNegativeResult();
+        if (version == 4) {
+            CltuGetParameterReturnPduV4 pdu = new CltuGetParameterReturnPduV4();
+            pdu.setPerformerCredentials(ret.getPerformerCredentials());
+            pdu.setInvokeId(ret.getInvokeId());
+            CltuGetParameterReturnV4.Result r = new CltuGetParameterReturnV4.Result();
+            CltuGetParameterV4 v4 = positive == null ? null : GetParameterVersions.toV4(positive);
+            if (v4 != null) {
+                r.setPositiveResult(v4);
+            } else {
+                r.setNegativeResult(negative != null ? negative : otherReason());
+            }
+            pdu.setResult(r);
+            return pdu;
+        }
+        CltuGetParameterReturnPduV1To3 pdu = new CltuGetParameterReturnPduV1To3();
+        pdu.setPerformerCredentials(ret.getPerformerCredentials());
+        pdu.setInvokeId(ret.getInvokeId());
+        CltuGetParameterReturnV1To3.Result r = new CltuGetParameterReturnV1To3.Result();
+        CltuGetParameterV1To3 v1To3 = positive == null ? null : GetParameterVersions.toV1To3(positive);
+        if (v1To3 != null) {
+            r.setPositiveResult(v1To3);
+        } else {
+            r.setNegativeResult(negative != null ? negative : otherReason());
+        }
+        pdu.setResult(r);
+        return pdu;
+    }
 
-        CltuProviderToUserPdu cptu = new CltuProviderToUserPdu();
-        cptu.setCltuGetParameterReturn(ret);
-        sleProvider.sendMessage(cptu);
+    private static DiagnosticCltuGetParameter otherReason() {
+        DiagnosticCltuGetParameter d = new DiagnosticCltuGetParameter();
+        d.setCommon(new Diagnostics(127));
+        return d;
     }
 
     /**
@@ -727,12 +805,26 @@ public class CltuServiceProvider implements SleService {
         return expectedCltuId;
     }
 
-    public int getExpectedEventInvocationId() {
-        return 0;// TODO
+    public long getExpectedEventInvocationId() {
+        return expectedEventInvocationId;
     }
 
-    public CurrentReportingCycle getReportingCycle() {
-        return null;
+    /**
+     * The cycle of the periodic status reports in seconds, 0 when none are scheduled.
+     */
+    public int getReportingCycle() {
+        return sleProvider.getReportingCycle();
+    }
+
+    /**
+     * Sets the minimum guard time between two CLTUs in microseconds that CLTU-TRANSFER-DATA accepts (the
+     * minimum-delay-time parameter); default 0.
+     */
+    public void setMinimumDelayTime(long minimumDelayTimeMicrosec) {
+        if (minimumDelayTimeMicrosec < 0) {
+            throw new IllegalArgumentException("negative minimum delay time: " + minimumDelayTimeMicrosec);
+        }
+        this.minimumDelayTimeMicrosec = minimumDelayTimeMicrosec;
     }
 
     public CltuParameters getParameters() {

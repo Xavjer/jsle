@@ -26,6 +26,8 @@ FROM CCSDS-SLE-TRANSFER-SERVICE-COMMON-PDUS
 FROM CCSDS-SLE-TRANSFER-SERVICE-BIND-TYPES
  BufferSize
 , CltuGetParameter
+, CltuGetParameterV1To3
+, CltuGetParameterV4
 , CltuIdentification
 , CltuLastProcessed
 , CltuLastOk
@@ -120,6 +122,26 @@ CltuTransferDataReturn ::= SEQUENCE
 , result CHOICE
  { positiveResult [0] NULL
  , negativeResult [1] DiagnosticCltuTransferData
+ }
+}
+-- GET-PARAMETER returns of the earlier versions, sent and received in place of
+-- cltuGetParameterReturn [7] when the association has that version.
+CltuGetParameterReturnPduV4 ::= [7] CltuGetParameterReturnV4
+CltuGetParameterReturnPduV1To3 ::= [7] CltuGetParameterReturnV1To3
+CltuGetParameterReturnV4 ::= SEQUENCE
+{ performerCredentials Credentials
+, invokeId InvokeId
+, result CHOICE
+ { positiveResult [0] CltuGetParameterV4
+ , negativeResult [1] DiagnosticCltuGetParameter
+ }
+}
+CltuGetParameterReturnV1To3 ::= SEQUENCE
+{ performerCredentials Credentials
+, invokeId InvokeId
+, result CHOICE
+ { positiveResult [0] CltuGetParameterV1To3
+ , negativeResult [1] DiagnosticCltuGetParameter
  }
 }
 END 

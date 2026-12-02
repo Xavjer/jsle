@@ -15,6 +15,8 @@ IMPLICIT TAGS
 EXPORTS BufferSize
 , CltuData
 , CltuGetParameter
+, CltuGetParameterV1To3
+, CltuGetParameterV4
 , CltuIdentification
 , CltuLastProcessed
 , CltuLastOk
@@ -302,4 +304,197 @@ UplinkStatus ::= INTEGER
 VcId ::= INTEGER (0..63)
 -- The actual permissible range depends on the version number
 -- of the associated GVCID.
+-- GET-PARAMETER results of the earlier versions. The CHOICE of version 4 has the
+-- alternatives of version 5 without min-reporting-cycle, and the CLCW parameters
+-- without 'not configured'. Versions 1 to 3 number the alternatives differently
+-- (CCSDS 912.1-B-2); the alternatives [12] to [18] carry the parameters added in
+-- version 4, as the ESA SLE API does for its users of versions 1 to 3.
+
+CltuGetParameterV4 ::= CHOICE
+{ parAcquisitionSequenceLength [0] SEQUENCE
+ { parameterName ParameterName (acquisitionSequenceLength)
+ , parameterValue IntUnsignedShort
+ }
+, parBitLockRequired [1] SEQUENCE
+ { parameterName ParameterName (bitLockRequired)
+ , parameterValue INTEGER
+ { yes (0)
+ , no (1)
+ }
+ }
+, parGlobalVcid [2] SEQUENCE
+ { parameterName ParameterName (clcwGlobalVcId)
+ , parameterValue GvcId
+ }
+, parClcwPhysicalChannel [3] SEQUENCE
+ { parameterName ParameterName (clcwPhysicalChannel)
+ , parameterValue VisibleString (SIZE (1..32))
+ }
+, parDeliveryMode [4] SEQUENCE
+ { parameterName ParameterName (deliveryMode)
+ , parameterValue CltuDeliveryMode
+ }
+, parCltuIdentification [5] SEQUENCE
+ { parameterName ParameterName (expectedSlduIdentification)
+ , parameterValue CltuIdentification
+ }
+, parEventInvocationIdentification [6] SEQUENCE
+ { parameterName ParameterName (expectedEventInvocationIdentification)
+ , parameterValue EventInvocationId
+ }
+, parMaximumCltuLength [7] SEQUENCE
+ { parameterName ParameterName (maximumSlduLength)
+ , parameterValue INTEGER (12 .. 4096)
+ }
+, parMinimumDelayTime [8] SEQUENCE
+ { parameterName ParameterName (minimumDelayTime)
+ , parameterValue Duration
+ }
+, parModulationFrequency [9] SEQUENCE
+ { parameterName ParameterName (modulationFrequency)
+ , parameterValue ModulationFrequency
+ }
+, parModulationIndex [10] SEQUENCE
+ { parameterName ParameterName (modulationIndex)
+ , parameterValue ModulationIndex
+ }
+, parNotificationMode [11] SEQUENCE
+ { parameterName ParameterName (notificationMode)
+ , parameterValue INTEGER
+ { deferred (0)
+ , immediate (1)
+ }
+ }
+, parPlop1IdleSequenceLength [12] SEQUENCE
+ { parameterName ParameterName (plop1IdleSequenceLength)
+ , parameterValue IntUnsignedShort
+ }
+, parPlopInEffect [13] SEQUENCE
+ { parameterName ParameterName (plopInEffect)
+ , parameterValue INTEGER
+ { plop1 (0)
+ , plop2 (1)
+ }
+ }
+, parProtocolAbortMode [14] SEQUENCE
+ { parameterName ParameterName (protocolAbortMode)
+ , parameterValue INTEGER
+ { abort (0)
+ , continue (1)
+ }
+ }
+, parReportingCycle [15] SEQUENCE
+ { parameterName ParameterName (reportingCycle)
+ , parameterValue CurrentReportingCycle
+ }
+, parReturnTimeout [16] SEQUENCE
+ { parameterName ParameterName (returnTimeoutPeriod)
+ , parameterValue TimeoutPeriod
+ }
+, parRfAvailableRequired [17] SEQUENCE
+ { parameterName ParameterName (rfAvailableRequired)
+ , parameterValue INTEGER
+ { yes (0)
+ , no (1)
+ }
+ }
+, parSubcarrierToBitRateRatio [18] SEQUENCE
+ { parameterName ParameterName (subcarrierToBitRateRatio)
+ , parameterValue SubcarrierDivisor
+ }
+}
+
+CltuGetParameterV1To3 ::= CHOICE
+{ parBitLockRequired [0] SEQUENCE
+ { parameterName ParameterName (bitLockRequired)
+ , parameterValue INTEGER
+ { yes (0)
+ , no (1)
+ }
+ }
+, parCltuIdentification [1] SEQUENCE
+ { parameterName ParameterName (expectedSlduIdentification)
+ , parameterValue CltuIdentification
+ }
+, parEventInvocationIdentification [2] SEQUENCE
+ { parameterName ParameterName (expectedEventInvocationIdentification)
+ , parameterValue EventInvocationId
+ }
+, parSubcarrierToBitRateRatio [3] SEQUENCE
+ { parameterName ParameterName (subcarrierToBitRateRatio)
+ , parameterValue SubcarrierDivisor
+ }
+, parDeliveryMode [4] SEQUENCE
+ { parameterName ParameterName (deliveryMode)
+ , parameterValue CltuDeliveryMode
+ }
+, parMaximumCltuLength [5] SEQUENCE
+ { parameterName ParameterName (maximumSlduLength)
+ , parameterValue INTEGER (12 .. 32784)
+ }
+, parModulationFrequency [6] SEQUENCE
+ { parameterName ParameterName (modulationFrequency)
+ , parameterValue ModulationFrequency
+ }
+, parModulationIndex [7] SEQUENCE
+ { parameterName ParameterName (modulationIndex)
+ , parameterValue ModulationIndex
+ }
+, parPlopInEffect [8] SEQUENCE
+ { parameterName ParameterName (plopInEffect)
+ , parameterValue INTEGER
+ { plop1 (0)
+ , plop2 (1)
+ }
+ }
+, parReportingCycle [9] SEQUENCE
+ { parameterName ParameterName (reportingCycle)
+ , parameterValue CurrentReportingCycle
+ }
+, parReturnTimeout [10] SEQUENCE
+ { parameterName ParameterName (returnTimeoutPeriod)
+ , parameterValue TimeoutPeriod
+ }
+, parRfAvailableRequired [11] SEQUENCE
+ { parameterName ParameterName (rfAvailableRequired)
+ , parameterValue INTEGER
+ { yes (0)
+ , no (1)
+ }
+ }
+, parAcquisitionSequenceLength [12] SEQUENCE
+ { parameterName ParameterName (acquisitionSequenceLength)
+ , parameterValue IntUnsignedShort
+ }
+, parGlobalVcid [13] SEQUENCE
+ { parameterName ParameterName (clcwGlobalVcId)
+ , parameterValue GvcId
+ }
+, parClcwPhysicalChannel [14] SEQUENCE
+ { parameterName ParameterName (clcwPhysicalChannel)
+ , parameterValue VisibleString (SIZE (1..32))
+ }
+, parMinimumDelayTime [15] SEQUENCE
+ { parameterName ParameterName (minimumDelayTime)
+ , parameterValue Duration
+ }
+, parNotificationMode [16] SEQUENCE
+ { parameterName ParameterName (notificationMode)
+ , parameterValue INTEGER
+ { deferred (0)
+ , immediate (1)
+ }
+ }
+, parPlop1IdleSequenceLength [17] SEQUENCE
+ { parameterName ParameterName (plop1IdleSequenceLength)
+ , parameterValue IntUnsignedShort
+ }
+, parProtocolAbortMode [18] SEQUENCE
+ { parameterName ParameterName (protocolAbortMode)
+ , parameterValue INTEGER
+ { abort (0)
+ , continue (1)
+ }
+ }
+}
 END

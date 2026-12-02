@@ -21,6 +21,7 @@ EXPORTS AntennaId
 , LockStatus
 , Notification
 , RcfGetParameter
+, RcfGetParameterV2To4
 , RcfParameterName
 , RcfProductionStatus
 , SymbolLockStatus
@@ -183,4 +184,49 @@ TimeoutPeriod ::= INTEGER (1 .. 600)
 VcId ::= INTEGER (0 .. 63)
 -- The actual permissible range depends on the version number of the
 -- associated GVCID.
+-- GET-PARAMETER result of versions 2 to 4: the alternatives of version 5 without
+-- min-reporting-cycle; the permitted GVCID set and the virtual channel lists are
+-- SEQUENCE OF there (SET OF from version 5).
+RcfGetParameterV2To4 ::= CHOICE
+{ parBufferSize [0] SEQUENCE
+ { parameterName ParameterName (bufferSize)
+ , parameterValue IntPosShort
+ }
+, parDeliveryMode [1] SEQUENCE
+ { parameterName ParameterName (deliveryMode)
+ , parameterValue RcfDeliveryMode
+ }
+, parLatencyLimit [2] SEQUENCE
+ { parameterName ParameterName (latencyLimit)
+ , parameterValue CHOICE
+ { online [0] IntPosShort
+ , offline [1] NULL
+ }
+ }
+, parPermittedGvcidSet [3] SEQUENCE
+ { parameterName ParameterName (permittedGvcidSet)
+ , parameterValue GvcIdSetV1To4
+ }
+, parReportingCycle [4] SEQUENCE
+ { parameterName ParameterName (reportingCycle)
+ , parameterValue CurrentReportingCycle
+ }
+, parReqGvcId [5] SEQUENCE
+ { parameterName ParameterName (requestedGvcid)
+ , parameterValue RequestedGvcId
+ }
+, parReturnTimeout [6] SEQUENCE
+ { parameterName ParameterName (returnTimeoutPeriod)
+ , parameterValue TimeoutPeriod
+ }
+}
+GvcIdSetV1To4 ::= SEQUENCE OF MasterChannelCompositionV1To4
+MasterChannelCompositionV1To4 ::= SEQUENCE
+{ spacecraftId INTEGER (0 .. 1023)
+, versionNumber INTEGER (0 .. 3)
+, mcOrVcList CHOICE
+ { masterChannel [0] NULL
+ , vcList [1] SEQUENCE OF VcId
+ }
+}
 END     

@@ -97,6 +97,15 @@ public class SleProvider extends ChannelInboundHandlerAdapter {
     int sleVersion = 2;
     protected List<SleMonitor> monitors = new CopyOnWriteArrayList<>();
     private ScheduledFuture<?> statusReportFuture;
+    // seconds; 0 when no periodic status reports are scheduled
+    private int reportingCycle;
+    private int minReportingCycle = 2;
+    private int returnTimeoutPeriod = 30;
+
+    static final int MAX_REPORTING_CYCLE = 600;
+    // DiagnosticScheduleStatusReport, specific
+    static final int DIAG_ALREADY_STOPPED = 1;
+    static final int DIAG_INVALID_REPORTING_CYCLE = 2;
     final ServiceInitializer serviceInitializer;
 
     private AuthProvider authProvider;
@@ -268,6 +277,9 @@ public class SleProvider extends ChannelInboundHandlerAdapter {
         }
 
         changeState(State.UNBOUND);
+        // status reports belong to the association
+        cancelStatusReport();
+        sleService.unbind();
 
         SleUnbindReturn.Result r = new SleUnbindReturn.Result();
         r.setPositive(BER_NULL);
@@ -286,37 +298,52 @@ public class SleProvider extends ChannelInboundHandlerAdapter {
     protected void processSleScheduleStatusReportInvocation(
             SleScheduleStatusReportInvocation sleScheduleStatusReportInvocation) {
         logger.debug("Received SleScheduleStatusReportInvocation {}", sleScheduleStatusReportInvocation);
+        verifyNonBindCredentials(sleScheduleStatusReportInvocation.getInvokerCredentials());
+        SleScheduleStatusReportReturn.Result result = new SleScheduleStatusReportReturn.Result();
+        boolean reportNow = false;
+        ReportRequestType rrt = sleScheduleStatusReportInvocation.getReportRequestType();
+        if (rrt.getImmediately() != null) {
+            result.setPositiveResult(BER_NULL);
+            reportNow = true;
+        } else if (rrt.getPeriodically() != null) {
+            int cycle = rrt.getPeriodically().intValue();
+            if (cycle < minReportingCycle || cycle > MAX_REPORTING_CYCLE) {
+                logger.warn("Rejecting reporting cycle {} s, outside [{}, {}]", cycle, minReportingCycle,
+                        MAX_REPORTING_CYCLE);
+                result.setNegativeResult(scheduleStatusReportDiagnostic(DIAG_INVALID_REPORTING_CYCLE));
+            } else {
+                cancelStatusReport();
+                reportingCycle = cycle;
+                // the first report goes out right after the return, on the event loop
+                statusReportFuture = channelHandlerContext.executor().scheduleAtFixedRate(this::sendStatusReport, 0,
+                        cycle, TimeUnit.SECONDS);
+                result.setPositiveResult(BER_NULL);
+            }
+        } else if (rrt.getStop() != null) {
+            if (reportingCycle == 0) {
+                result.setNegativeResult(scheduleStatusReportDiagnostic(DIAG_ALREADY_STOPPED));
+            } else {
+                cancelStatusReport();
+                result.setPositiveResult(BER_NULL);
+            }
+        }
+
         SleScheduleStatusReportReturn ssr = new SleScheduleStatusReportReturn();
         ssr.setPerformerCredentials(getNonBindCredentials());
         ssr.setInvokeId(sleScheduleStatusReportInvocation.getInvokeId());
-        SleScheduleStatusReportReturn.Result result = new SleScheduleStatusReportReturn.Result();
-        ReportRequestType rrt = sleScheduleStatusReportInvocation.getReportRequestType();
-        if (rrt.getPeriodically() != null) {
-            cancelStatusReport();
-            int nsec = rrt.getPeriodically().intValue();
-            if (nsec > 0) {
-                statusReportFuture = channelHandlerContext.executor().scheduleAtFixedRate(() -> {
-                    sendStatusReport();
-                }, 0, nsec, TimeUnit.SECONDS);
-                result.setPositiveResult(BER_NULL);
-            } else {
-                DiagnosticScheduleStatusReport dssr = new DiagnosticScheduleStatusReport();
-                dssr.setSpecific(new BerInteger(2));// invalidReportingCycle
-                result.setNegativeResult(dssr);
-            }
-        } else if (rrt.getImmediately() != null) {
-            channelHandlerContext.executor().schedule(() -> {
-                sendStatusReport();
-            }, 0, TimeUnit.SECONDS);
-        } else if (rrt.getStop() != null) {
-            cancelStatusReport();
-            result.setPositiveResult(BER_NULL);
-        }
-
         ssr.setResult(result);
         RafProviderToUserPdu cptu = new RafProviderToUserPdu();
         cptu.setRafScheduleStatusReportReturn(ssr);
         channelHandlerContext.writeAndFlush(cptu);
+        if (reportNow) {
+            sendStatusReport();
+        }
+    }
+
+    private static DiagnosticScheduleStatusReport scheduleStatusReportDiagnostic(int specific) {
+        DiagnosticScheduleStatusReport d = new DiagnosticScheduleStatusReport();
+        d.setSpecific(new BerInteger(specific));
+        return d;
     }
 
     private void sendStatusReport() {
@@ -330,7 +357,55 @@ public class SleProvider extends ChannelInboundHandlerAdapter {
     private void cancelStatusReport() {
         if (statusReportFuture != null) {
             statusReportFuture.cancel(true);
+            statusReportFuture = null;
         }
+        reportingCycle = 0;
+    }
+
+    /**
+     * The cycle of the periodic status reports in seconds, 0 when none are scheduled. This is the value of the
+     * reporting-cycle parameter.
+     */
+    public int getReportingCycle() {
+        return reportingCycle;
+    }
+
+    /**
+     * The shortest reporting cycle in seconds that SCHEDULE-STATUS-REPORT accepts (the min-reporting-cycle
+     * parameter).
+     */
+    public int getMinReportingCycle() {
+        return minReportingCycle;
+    }
+
+    /**
+     * Sets the shortest reporting cycle in seconds that SCHEDULE-STATUS-REPORT accepts, between 2 and 600 (the range
+     * of the reporting cycle in all versions); default 2.
+     */
+    public void setMinReportingCycle(int minReportingCycle) {
+        if (minReportingCycle < 2 || minReportingCycle > MAX_REPORTING_CYCLE) {
+            throw new IllegalArgumentException("min reporting cycle must be between 2 and " + MAX_REPORTING_CYCLE
+                    + " seconds: " + minReportingCycle);
+        }
+        this.minReportingCycle = minReportingCycle;
+    }
+
+    /**
+     * How long the user is to wait for a return, in seconds (the return-timeout-period parameter).
+     */
+    public int getReturnTimeoutPeriod() {
+        return returnTimeoutPeriod;
+    }
+
+    /**
+     * Sets the return-timeout-period parameter in seconds, between 1 and 600; default 30.
+     */
+    public void setReturnTimeoutPeriod(int returnTimeoutPeriod) {
+        if (returnTimeoutPeriod < 1 || returnTimeoutPeriod > 600) {
+            throw new IllegalArgumentException(
+                    "return timeout period must be between 1 and 600 seconds: " + returnTimeoutPeriod);
+        }
+        this.returnTimeoutPeriod = returnTimeoutPeriod;
     }
 
     protected void peerAbort() {

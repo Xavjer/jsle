@@ -1,3 +1,28 @@
+Version 1.2.0-xavjer.1 released 02-Dec-2026 (fork Xavjer/jsle)
+Interoperability fixes found with the ESA SLE API (Xavjer/sleapi-j); each has a test. Tests run without sockets
+(test/Loopback, test/Associations) and CI checks that src/main/java-generated matches the ASN.1 modules.
+- RAF, RCF provider: GET-PARAMETER returns had no performer credentials and could not be encoded, so none was sent;
+  most parameters had no value. Every parameter now has one: the service configuration (getParameters() of the
+  service: delivery mode, latency limit, buffer size, permitted frame qualities or GVCIDs), the provider's
+  (min-reporting-cycle, return-timeout-period, reporting cycle) and the last START's requested frame quality or
+  GVCID. RAF-START checks the requested quality, RCF-START the GVCID against the permitted ones when configured.
+- CLTU, RCF: GET-PARAMETER results are encoded and decoded with the CHOICE of the bound version (CLTU 1 to 3 number
+  the alternatives differently, CLTU 4 has other CLCW types, RCF 2 to 4 have SEQUENCE OF), converted by
+  GetParameterVersions; what a version cannot carry is answered negatively.
+- CLTU provider: the parameters had out of range values (0 for maximum SLDU length, modulation index, return
+  timeout...). CltuParameters now describes the link with valid defaults and setters; the expected event invocation
+  identification follows the accepted THROW-EVENTs.
+- SCHEDULE-STATUS-REPORT: an immediate report got no return. Cycles outside [min-reporting-cycle, 600] are rejected,
+  stopping reports that are not running gets 'already stopped', reports end at UNBIND. New: requestStatusReport()
+  on the user side; SleProvider.setMinReportingCycle (default 2 s) and setReturnTimeoutPeriod (default 30 s).
+- RAF user: getParameter completed its future with the ASN.1 type instead of SleParameter (ClassCastException).
+  Requested and permitted frame quality are given as RequestedFrameQuality.
+- RAF, RCF provider: negative START returns had no invoke id and no result and were not sent.
+- Isp1Handler: a PDU that cannot be encoded fails the write and is reported through exceptionCaught; it was dropped
+  with a stack trace.
+- The invoker credentials of SCHEDULE-STATUS-REPORT and GET-PARAMETER are verified.
+- UDP bridge: RAF and RCF instances with a file source report offline delivery.
+
 Version 1.1.2 released 26-Nov-2026
 - CLTU: after a rejected CLTU-TRANSFER-DATA, reuse the rejected cltu id once the returns of the CLTUs sent after it have been received; previously all the following CLTUs were rejected as out of sequence until the next START (#17). In the meantime transferCltu throws an IllegalStateException.
 - CLTU: onPositiveTransfer/onNegativeTransfer receive the id of the CLTU the return refers to (matched by invoke id), not the id expected by the provider.

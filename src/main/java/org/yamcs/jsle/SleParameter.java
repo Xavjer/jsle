@@ -3,7 +3,7 @@ package org.yamcs.jsle;
 import java.util.stream.Collectors;
 
 import org.yamcs.jsle.Constants.DeliveryMode;
-import org.yamcs.jsle.Constants.FrameQuality;
+import org.yamcs.jsle.Constants.RequestedFrameQuality;
 
 import ccsds.sle.transfer.service.cltu.structures.CltuGetParameter;
 import ccsds.sle.transfer.service.raf.structures.RafGetParameter;
@@ -44,14 +44,14 @@ public class SleParameter {
         } else if (rgp.getParPermittedFrameQuality() != null) {
             pn = ParameterName.permittedFrameQuality;
             pv = rgp.getParPermittedFrameQuality().getParameterValue().getRequestedFrameQuality().stream()
-                    .map(slefq -> FrameQuality.byId(slefq.intValue())).collect(Collectors.toList());
+                    .map(slefq -> RequestedFrameQuality.byId(slefq.intValue())).collect(Collectors.toList());
         } else if (rgp.getParReportingCycle() != null) {
             pn = ParameterName.reportingCycle;
             ccsds.sle.transfer.service.raf.structures.CurrentReportingCycle c = rgp.getParReportingCycle().getParameterValue();
             pv = c.getPeriodicReportingOn() == null ? null : c.getPeriodicReportingOn().longValue();
         } else if (rgp.getParReqFrameQuality() != null) {
             pn = ParameterName.requestedFrameQuality;
-            pv = FrameQuality.byId(rgp.getParReqFrameQuality().getParameterValue().intValue());
+            pv = RequestedFrameQuality.byId(rgp.getParReqFrameQuality().getParameterValue().intValue());
         } else if (rgp.getParReturnTimeout() != null) {
             pn = ParameterName.returnTimeoutPeriod;
             pv = rgp.getParReturnTimeout().getParameterValue().longValue();
