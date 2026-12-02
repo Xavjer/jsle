@@ -1,4 +1,4 @@
-Version 1.2.0-xavjer.2 released DD-Dec-2026 (fork Xavjer/jsle)
+Version 1.2.0-xavjer.2 released 02-Dec-2026 (fork Xavjer/jsle)
 Found by the interoperability tests of Xavjer/sleapi-j with 1.2.0-xavjer.1.
 - RAF, RCF provider: the status reports said 0 frames delivered; the counters were never increased. They count the
   frames delivered since BIND (RAF also the error-free ones). The RAF report gave the carrier lock status as the
