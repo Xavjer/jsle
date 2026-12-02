@@ -5,6 +5,7 @@ import java.util.Properties;
 import java.util.logging.Logger;
 
 import org.yamcs.jsle.Constants.ApplicationIdentifier;
+import org.yamcs.jsle.Constants.DeliveryMode;
 import org.yamcs.jsle.provider.CltuServiceProvider;
 import org.yamcs.jsle.provider.FrameSink;
 import org.yamcs.jsle.provider.FrameSource;
@@ -70,12 +71,21 @@ public class BridgeServiceInitializer implements ServiceInitializer {
     }
 
     private ServiceInitResult createRafProvider(String id) {
-        RafServiceProvider rsp = new RafServiceProvider(getFrameSource(id));
+        FrameSource source = getFrameSource(id);
+        RafServiceProvider rsp = new RafServiceProvider(source);
+        // what GET-PARAMETER reports: the file sources serve offline instances
+        if (source instanceof FileFrameSource) {
+            rsp.getParameters().setDeliveryMode(DeliveryMode.rtnOffline);
+        }
         return positiveResponse(id, rsp);
     }
-    
+
     private ServiceInitResult createRcfProvider(String id) {
-        RcfServiceProvider rsp = new RcfServiceProvider(getFrameSource(id));
+        FrameSource source = getFrameSource(id);
+        RcfServiceProvider rsp = new RcfServiceProvider(source);
+        if (source instanceof FileFrameSource) {
+            rsp.getParameters().setDeliveryMode(DeliveryMode.rtnOffline);
+        }
         return positiveResponse(id, rsp);
     }
 
