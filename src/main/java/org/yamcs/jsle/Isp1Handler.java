@@ -10,6 +10,7 @@ import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.DecoderException;
+import io.netty.handler.codec.EncoderException;
 import io.netty.util.concurrent.ScheduledFuture;
 import io.netty.util.internal.logging.InternalLogger;
 import io.netty.util.internal.logging.InternalLoggerFactory;
@@ -96,23 +97,26 @@ public class Isp1Handler extends ChannelDuplexHandler {
         if (!(msg instanceof BerType)) {
             throw new IllegalStateException("Unexpected message of type " + msg.getClass() + " encountered");
         }
+        byte[] encodedBer;
         try {
-            BerType ber = (BerType) msg;
-            ByteBuf buf = ctx.alloc().buffer();
-            buf.writeByte(0x01);
-            buf.writeZero(3);
-
             ReverseByteArrayOutputStream rbaos = new ReverseByteArrayOutputStream(128, true);
-            ber.encode(rbaos);
-            byte[] encodedBer = rbaos.getArray();
-            buf.writeInt(encodedBer.length);
-            buf.writeBytes(encodedBer);
-
-            ctx.writeAndFlush(buf, promise);
+            ((BerType) msg).encode(rbaos);
+            encodedBer = rbaos.getArray();
         } catch (Exception e) {
-            e.printStackTrace();
+            // the PDU is incomplete (a mandatory component not set) or invalid; nothing is sent. Fail the write and
+            // tell the pipeline, so the error is not lost (the peer would only see a missing return).
+            EncoderException failure = new EncoderException("Cannot encode " + msg.getClass().getSimpleName(), e);
+            logger.warn("{}: {}", failure.getMessage(), e.toString());
+            promise.setFailure(failure);
+            ctx.fireExceptionCaught(failure);
+            return;
         }
-
+        ByteBuf buf = ctx.alloc().buffer(8 + encodedBer.length);
+        buf.writeByte(TYPE_SLE_PDU);
+        buf.writeZero(3);
+        buf.writeInt(encodedBer.length);
+        buf.writeBytes(encodedBer);
+        ctx.writeAndFlush(buf, promise);
     }
 
     private void handleContextMessage(ChannelHandlerContext ctx, ByteBuf buf) {
