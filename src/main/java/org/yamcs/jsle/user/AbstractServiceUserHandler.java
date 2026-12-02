@@ -237,6 +237,19 @@ public abstract class AbstractServiceUserHandler extends ChannelInboundHandlerAd
     }
 
     /**
+     * Asks the provider for one status report, sent right after the return.
+     * 
+     * @return completes when the provider accepted the request
+     */
+    public CompletableFuture<Void> requestStatusReport() {
+        ReportRequestType rrt = new ReportRequestType();
+        rrt.setImmediately(Constants.BER_NULL);
+        CompletableFuture<Void> cf = new CompletableFuture<Void>();
+        channelHandlerContext.executor().execute(() -> sendScheduleStatusReport(rrt, cf));
+        return cf;
+    }
+
+    /**
      * Send a request to stop the periodic status report.
      * 
      * @return
