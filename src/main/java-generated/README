@@ -1,2 +1,7 @@
-all the java source files under this directory are generated from the asn specs (which were copied from the CCSDS spec) using the jasn1-compiler from
-https://www.openmuc.org/asn1/
+All the Java source files under this directory are generated from the ASN.1 modules in src/main/asn.1
+(copied from the CCSDS recommendations) with the jASN1 compiler (https://www.beanit.com/asn1/) of the
+same version as the jasn1 runtime in pom.xml. Do not edit them; change the modules and run
+
+    scripts/generate-asn1.sh
+
+CI regenerates the tree and fails when it differs from what is committed.

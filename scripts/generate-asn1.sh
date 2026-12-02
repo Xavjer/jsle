@@ -32,5 +32,6 @@ mvn -B -ntp -q -f "$tools/pom.xml" dependency:copy-dependencies -DoutputDirector
 rm -rf "$out.tmp"
 mkdir -p "$out.tmp"
 java -cp "$tools/lib/*" com.beanit.jasn1.compiler.Compiler -o "$out.tmp" -f src/main/asn.1/*.asn
+if [ -f "$out/README" ]; then cp "$out/README" "$out.tmp/README"; else cp src/main/java-generated/README "$out.tmp/README"; fi
 rm -rf "$out"
 mv "$out.tmp" "$out"
