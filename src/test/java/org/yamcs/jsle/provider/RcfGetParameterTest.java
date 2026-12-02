@@ -19,10 +19,12 @@ import org.yamcs.jsle.test.Associations;
 import org.yamcs.jsle.test.Loopback;
 import org.yamcs.jsle.user.RcfServiceUserHandler;
 
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnPduV2To4;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfProviderToUserPdu;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStartReturn;
 import ccsds.sle.transfer.service.rcf.structures.GvcId;
 import ccsds.sle.transfer.service.rcf.structures.GvcIdSet;
+import ccsds.sle.transfer.service.rcf.structures.GvcIdSetV1To4;
 import ccsds.sle.transfer.service.rcf.structures.MasterChannelComposition;
 import ccsds.sle.transfer.service.rcf.structures.RequestedGvcId;
 
@@ -73,6 +75,10 @@ public class RcfGetParameterTest {
         assertEquals(1, set.get(1).getVersionNumber().intValue());
         assertEquals(List.of(2, 5), set.get(1).getMcOrVcList().getVcList().getVcId().stream()
                 .map(vc -> vc.intValue()).collect(Collectors.toList()));
+        // J2 for RCF: versions 2 to 4 have SEQUENCE OF where version 5 has SET OF; the decoder checks the tags
+        GvcIdSetV1To4 sent = Loopback.decode(rcf.loop.lastToUser(), new RcfGetParameterReturnPduV2To4()).getResult()
+                .getPositiveResult().getParPermittedGvcidSet().getParameterValue();
+        assertEquals(2, sent.getMasterChannelCompositionV1To4().size());
 
         // J7: the negative return lacked its invoke id and result and was dropped
         for (GVCID refused : new GVCID[] { new GVCID(1, 200, 3), new GVCID(0, 100, 1) }) {

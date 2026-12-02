@@ -12,6 +12,7 @@ import org.yamcs.jsle.Isp1Authentication;
 import org.yamcs.jsle.ParameterName;
 import org.yamcs.jsle.RacfSleMonitor;
 import org.yamcs.jsle.SleException;
+import org.yamcs.jsle.GetParameterVersions;
 import org.yamcs.jsle.SleParameter;
 import org.yamcs.jsle.State;
 import org.yamcs.jsle.StringConverter;
@@ -31,6 +32,7 @@ import ccsds.sle.transfer.service.rcf.incoming.pdus.RcfStartInvocation;
 import ccsds.sle.transfer.service.rcf.incoming.pdus.RcfUserToProviderPdu;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.FrameOrNotification;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturn;
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnV2To4;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStartReturn;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStatusReportInvocation;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfSyncNotifyInvocation;
@@ -132,9 +134,7 @@ public class RcfServiceUserHandler extends RacfServiceUserHandler {
             rafStatusReportInvocation.decode(is, false);
             processStatusReportInvocation(rafStatusReportInvocation);
         } else if (berTag.equals(BerTag.CONTEXT_CLASS, BerTag.CONSTRUCTED, 7)) {
-            RcfGetParameterReturn rafGetParameterReturn = new RcfGetParameterReturn();
-            rafGetParameterReturn.decode(is, false);
-            processGetParameterReturn(rafGetParameterReturn);
+            processGetParameterReturn(decodeGetParameterReturn(is, sleVersion));
         } else {
             logger.warn("Unexpected state berTag: {} ", berTag);
             throw new IllegalStateException();
@@ -189,6 +189,30 @@ public class RcfServiceUserHandler extends RacfServiceUserHandler {
             changeState(State.ACTIVE);
             startingCf.complete(null);
         }
+    }
+
+    /**
+     * Decodes a GET-PARAMETER return (after its tag) with the result CHOICE of the given version; the result is given
+     * as in version 5.
+     */
+    static RcfGetParameterReturn decodeGetParameterReturn(InputStream is, int version) throws IOException {
+        RcfGetParameterReturn ret = new RcfGetParameterReturn();
+        if (version >= 5) {
+            ret.decode(is, false);
+            return ret;
+        }
+        RcfGetParameterReturnV2To4 old = new RcfGetParameterReturnV2To4();
+        old.decode(is, false);
+        ret.setPerformerCredentials(old.getPerformerCredentials());
+        ret.setInvokeId(old.getInvokeId());
+        RcfGetParameterReturn.Result r = new RcfGetParameterReturn.Result();
+        if (old.getResult().getPositiveResult() != null) {
+            r.setPositiveResult(GetParameterVersions.fromV2To4(old.getResult().getPositiveResult()));
+        } else {
+            r.setNegativeResult(old.getResult().getNegativeResult());
+        }
+        ret.setResult(r);
+        return ret;
     }
 
     private void processGetParameterReturn(RcfGetParameterReturn rcfGetParameterReturn) {

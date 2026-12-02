@@ -13,6 +13,7 @@ import org.yamcs.jsle.Constants;
 import org.yamcs.jsle.Isp1Authentication;
 import org.yamcs.jsle.ParameterName;
 import org.yamcs.jsle.SleException;
+import org.yamcs.jsle.GetParameterVersions;
 import org.yamcs.jsle.SleParameter;
 import org.yamcs.jsle.State;
 import org.yamcs.jsle.StringConverter;
@@ -28,6 +29,8 @@ import ccsds.sle.transfer.service.cltu.incoming.pdus.CltuTransferDataInvocation;
 import ccsds.sle.transfer.service.cltu.incoming.pdus.CltuUserToProviderPdu;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuAsyncNotifyInvocation;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturn;
+import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturnV1To3;
+import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuGetParameterReturnV4;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuStartReturn;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuStatusReportInvocation;
 import ccsds.sle.transfer.service.cltu.outgoing.pdus.CltuThrowEventReturn;
@@ -192,9 +195,7 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
             cltuStartReturn.decode(is, false);
             processStartReturn(cltuStartReturn);
         } else if (berTag.equals(BerTag.CONTEXT_CLASS, BerTag.CONSTRUCTED, 7)) {
-            CltuGetParameterReturn cltuGetParameterReturn = new CltuGetParameterReturn();
-            cltuGetParameterReturn.decode(is, false);
-            processGetParameterReturn(cltuGetParameterReturn);
+            processGetParameterReturn(decodeGetParameterReturn(is, sleVersion));
         } else if (berTag.equals(BerTag.CONTEXT_CLASS, BerTag.CONSTRUCTED, 9)) {
             CltuThrowEventReturn cltuThrowEventReturn = new CltuThrowEventReturn();
             cltuThrowEventReturn.decode(is, false);
@@ -325,6 +326,42 @@ public class CltuServiceUserHandler extends AbstractServiceUserHandler {
         cgpi.setCltuParameter(new CltuParameterName(parameterId));
         cutp.setCltuGetParameterInvocation(cgpi);
         channelHandlerContext.writeAndFlush(cutp);
+    }
+
+    /**
+     * Decodes a GET-PARAMETER return (after its tag) with the result CHOICE of the given version; the result is given
+     * as in version 5.
+     */
+    static CltuGetParameterReturn decodeGetParameterReturn(InputStream is, int version) throws IOException {
+        CltuGetParameterReturn ret = new CltuGetParameterReturn();
+        if (version >= 5) {
+            ret.decode(is, false);
+            return ret;
+        }
+        CltuGetParameterReturn.Result r = new CltuGetParameterReturn.Result();
+        if (version == 4) {
+            CltuGetParameterReturnV4 old = new CltuGetParameterReturnV4();
+            old.decode(is, false);
+            ret.setPerformerCredentials(old.getPerformerCredentials());
+            ret.setInvokeId(old.getInvokeId());
+            if (old.getResult().getPositiveResult() != null) {
+                r.setPositiveResult(GetParameterVersions.fromV4(old.getResult().getPositiveResult()));
+            } else {
+                r.setNegativeResult(old.getResult().getNegativeResult());
+            }
+        } else {
+            CltuGetParameterReturnV1To3 old = new CltuGetParameterReturnV1To3();
+            old.decode(is, false);
+            ret.setPerformerCredentials(old.getPerformerCredentials());
+            ret.setInvokeId(old.getInvokeId());
+            if (old.getResult().getPositiveResult() != null) {
+                r.setPositiveResult(GetParameterVersions.fromV1To3(old.getResult().getPositiveResult()));
+            } else {
+                r.setNegativeResult(old.getResult().getNegativeResult());
+            }
+        }
+        ret.setResult(r);
+        return ret;
     }
 
     private void processGetParameterReturn(CltuGetParameterReturn cltuGetParameterReturn) {
