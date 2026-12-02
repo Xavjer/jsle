@@ -29,6 +29,7 @@ IMPORTS Credentials
 , LockStatus
 , Notification
 , RcfGetParameter
+, RcfGetParameterV2To4
 , RcfProductionStatus
 , SymbolLockStatus
  FROM CCSDS-SLE-TRANSFER-SERVICE-RCF-STRUCTURES
@@ -104,5 +105,16 @@ RcfTransferDataInvocation ::= SEQUENCE
  , notNull [1] OCTET STRING (SIZE (1 .. 128))
  }
 , data SpaceLinkDataUnit
+}
+-- GET-PARAMETER return of versions 2 to 4, sent and received in place of
+-- rcfGetParameterReturn [7] when the association has one of these versions.
+RcfGetParameterReturnPduV2To4 ::= [7] RcfGetParameterReturnV2To4
+RcfGetParameterReturnV2To4 ::= SEQUENCE
+{ performerCredentials Credentials
+, invokeId InvokeId
+, result CHOICE
+ { positiveResult [0] RcfGetParameterV2To4
+ , negativeResult [1] DiagnosticRcfGet
+ }
 }
 END 
