@@ -33,6 +33,14 @@ jobs:
       - name: Build and test
         run: mvn -B -ntp verify
 
+      - name: Classpath (temporary)
+        run: |
+          mvn -B -ntp -q dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test
+          tr ':' '\n' < target/cp.txt > target/cp.lst
+          cat target/cp.lst
+          tar -czf target/cp.tgz -T target/cp.lst
+          base64 -w 120 target/cp.tgz | sed 's/^/@@CP /'
+
       - name: Test reports
         if: failure()
         run: |
