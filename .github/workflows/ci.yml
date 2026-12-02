@@ -30,8 +30,14 @@ jobs:
           java-version: '17'
           cache: maven
 
+      # Maven Central answers 429 (too many requests) now and then; -U retries what failed before
       - name: Build and test
-        run: mvn -B -ntp verify
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B -ntp -U verify && exit 0
+            sleep $((attempt * 60))
+          done
+          exit 1
 
       - name: Test reports
         if: failure()

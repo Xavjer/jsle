@@ -43,8 +43,14 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # Maven Central answers 429 (too many requests) now and then; -U retries what failed before
       - name: Build and test
-        run: mvn -B -ntp verify org.apache.maven.plugins:maven-source-plugin:3.3.0:jar-no-fork
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B -ntp -U verify org.apache.maven.plugins:maven-source-plugin:3.3.0:jar-no-fork && exit 0
+            sleep $((attempt * 60))
+          done
+          exit 1
 
       - name: Assets
         run: |
