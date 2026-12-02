@@ -38,6 +38,7 @@ import ccsds.sle.transfer.service.rcf.structures.FrameSyncLockStatus;
 import ccsds.sle.transfer.service.rcf.structures.LockStatus;
 import ccsds.sle.transfer.service.rcf.structures.Notification;
 import ccsds.sle.transfer.service.rcf.structures.RcfGetParameter;
+import ccsds.sle.transfer.service.rcf.structures.RcfGetParameterV2To4;
 import ccsds.sle.transfer.service.rcf.structures.RcfProductionStatus;
 import ccsds.sle.transfer.service.rcf.structures.SymbolLockStatus;
 

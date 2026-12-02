@@ -23,6 +23,8 @@ import ccsds.sle.transfer.service.bind.types.SlePeerAbort;
 import ccsds.sle.transfer.service.bind.types.SleUnbindReturn;
 import ccsds.sle.transfer.service.cltu.structures.BufferSize;
 import ccsds.sle.transfer.service.cltu.structures.CltuGetParameter;
+import ccsds.sle.transfer.service.cltu.structures.CltuGetParameterV1To3;
+import ccsds.sle.transfer.service.cltu.structures.CltuGetParameterV4;
 import ccsds.sle.transfer.service.cltu.structures.CltuIdentification;
 import ccsds.sle.transfer.service.cltu.structures.CltuLastOk;
 import ccsds.sle.transfer.service.cltu.structures.CltuLastProcessed;
