@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 
 import org.yamcs.jsle.CcsdsTime;
 import org.yamcs.jsle.State;
+import org.yamcs.jsle.Constants.RequestedFrameQuality;
 import org.yamcs.jsle.Constants.LockStatus;
 import org.yamcs.jsle.Constants.ProductionStatus;
 
@@ -27,6 +28,7 @@ import ccsds.sle.transfer.service.raf.incoming.pdus.RafStartInvocation;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.FrameOrNotification;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafProviderToUserPdu;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafStartReturn;
+import ccsds.sle.transfer.service.raf.outgoing.pdus.RafGetParameterReturn;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafStatusReportInvocation;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafSyncNotifyInvocation;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafTransferBuffer;
@@ -49,6 +51,9 @@ public class RafServiceProvider extends RacfServiceProvider {
         NULL_ANNOTATION.setNull(BER_NULL);
     };
 
+    // DiagnosticRafStart, specific
+    static final int DIAG_START_UNABLE_TO_COMPLY = 1;
+
     StatusReport statusReport = new StatusReport();
     private AntennaId antennaId;
     SleProvider provider;
@@ -56,7 +61,9 @@ public class RafServiceProvider extends RacfServiceProvider {
     int sleVersion;
     FrameSource frameDownlinker;
     private final RafParameters rafParameters = new RafParameters();
-    
+    // of the last RAF-START
+    private RequestedFrameQuality requestedFrameQuality = RequestedFrameQuality.allFrames;
+
 
     public RafServiceProvider(FrameSource frameDownlinker) {
         this.frameDownlinker = frameDownlinker;
@@ -101,6 +108,12 @@ public class RafServiceProvider extends RacfServiceProvider {
             sendNegativeStartResponse(rafStartInvocation.getInvokeId(), 1);
             return;
         }
+        RequestedFrameQuality quality = requestedFrameQuality(rafStartInvocation);
+        if (quality == null || !rafParameters.getPermittedFrameQuality().contains(quality)) {
+            logger.warn("requested frame quality {} not permitted", rafStartInvocation.getRequestedFrameQuality());
+            sendNegativeStartResponse(rafStartInvocation.getInvokeId(), DIAG_START_UNABLE_TO_COMPLY);
+            return;
+        }
         CcsdsTime start = CcsdsTime.fromSle(rafStartInvocation.getStartTime());
         CcsdsTime stop = CcsdsTime.fromSle(rafStartInvocation.getStopTime());
 
@@ -113,6 +126,7 @@ public class RafServiceProvider extends RacfServiceProvider {
             }
 
             state = State.ACTIVE;
+            requestedFrameQuality = quality;
             r.setPositiveResult(BER_NULL);
 
             RafStartReturn rsr = new RafStartReturn();
@@ -134,6 +148,8 @@ public class RafServiceProvider extends RacfServiceProvider {
         r.setNegativeResult(dcs);
         RafStartReturn rsr = new RafStartReturn();
         rsr.setPerformerCredentials(provider.getNonBindCredentials());
+        rsr.setInvokeId(invokeId);
+        rsr.setResult(r);
 
         logger.debug("Sending RafStartReturn {}", rsr);
         RafProviderToUserPdu rptu = new RafProviderToUserPdu();
@@ -253,10 +269,30 @@ public class RafServiceProvider extends RacfServiceProvider {
 
     private void processRafParameterInvocation(RafGetParameterInvocation rafGetParameterInvocation) {
         logger.debug("Received RafGetParameterInvocation {}", rafGetParameterInvocation);
+        provider.verifyNonBindCredentials(rafGetParameterInvocation.getInvokerCredentials());
+        RafGetParameterReturn ret = rafParameters.processGetInvocation(rafGetParameterInvocation, provider,
+                requestedFrameQuality);
+        ret.setPerformerCredentials(provider.getNonBindCredentials());
         RafProviderToUserPdu rptu = new RafProviderToUserPdu();
-        rptu.setRafGetParameterReturn(rafParameters.processGetInvocation(rafGetParameterInvocation));
+        rptu.setRafGetParameterReturn(ret);
 
         provider.sendMessage(rptu);
+    }
+
+    /**
+     * The service instance configuration that GET-PARAMETER reports; set it before the service is bound.
+     */
+    public RafParameters getParameters() {
+        return rafParameters;
+    }
+
+    // null if the value is not one of the three
+    private static RequestedFrameQuality requestedFrameQuality(RafStartInvocation rafStartInvocation) {
+        try {
+            return RequestedFrameQuality.byId(rafStartInvocation.getRequestedFrameQuality().intValue());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     static class StatusReport {

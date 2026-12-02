@@ -36,7 +36,6 @@ import ccsds.sle.transfer.service.raf.outgoing.pdus.RafTransferBuffer;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafTransferDataInvocation;
 import ccsds.sle.transfer.service.raf.structures.LockStatusReport;
 import ccsds.sle.transfer.service.raf.structures.Notification;
-import ccsds.sle.transfer.service.raf.structures.RafGetParameter;
 import ccsds.sle.transfer.service.raf.structures.RafParameterName;
 import ccsds.sle.transfer.service.raf.outgoing.pdus.RafTransferDataInvocation.PrivateAnnotation;
 import io.netty.util.internal.logging.InternalLogger;
@@ -208,12 +207,12 @@ public class RafServiceUserHandler extends RacfServiceUserHandler {
     private void processGetParameterReturn(RafGetParameterReturn rafGetParameterReturn) {
         verifyNonBindCredentials(rafGetParameterReturn.getPerformerCredentials());
 
-        CompletableFuture<RafGetParameter> cf = getFuture(rafGetParameterReturn.getInvokeId());
+        CompletableFuture<SleParameter> cf = getFuture(rafGetParameterReturn.getInvokeId());
         RafGetParameterReturn.Result r = rafGetParameterReturn.getResult();
         if (r.getNegativeResult() != null) {
             cf.completeExceptionally(new SleException("Error getting parameter value", r.getNegativeResult()));
         } else {
-            cf.complete(r.getPositiveResult());
+            cf.complete(new SleParameter(r.getPositiveResult()));
         }
     }
 

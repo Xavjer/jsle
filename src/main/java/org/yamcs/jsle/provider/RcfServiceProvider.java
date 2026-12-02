@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 
 import org.yamcs.jsle.CcsdsTime;
+import org.yamcs.jsle.GVCID;
 import org.yamcs.jsle.State;
 import org.yamcs.jsle.Constants.LockStatus;
 import org.yamcs.jsle.Constants.ProductionStatus;
@@ -30,7 +31,9 @@ import ccsds.sle.transfer.service.rcf.incoming.pdus.RcfStartInvocation;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.FrameOrNotification;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfProviderToUserPdu;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStartReturn;
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturn;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStatusReportInvocation;
+import ccsds.sle.transfer.service.rcf.structures.GvcId;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfSyncNotifyInvocation;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfTransferBuffer;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfTransferDataInvocation;
@@ -57,6 +60,11 @@ public class RcfServiceProvider extends RacfServiceProvider {
     int sleVersion;
     FrameSource frameDownlinker;
     private final RcfParameters rcfParameters = new RcfParameters();
+    // of the last RCF-START, null before the first
+    private GVCID requestedGvcid;
+
+    // DiagnosticRcfStart, specific
+    static final int DIAG_START_INVALID_GVCID = 5;
 
     public RcfServiceProvider(FrameSource frameDownlinker) {
         this.frameDownlinker = frameDownlinker;
@@ -101,6 +109,12 @@ public class RcfServiceProvider extends RacfServiceProvider {
             sendNegativeStartResponse(rafStartInvocation.getInvokeId(), 1);
             return;
         }
+        GVCID gvcid = gvcid(rafStartInvocation.getRequestedGvcId());
+        if (!rcfParameters.isPermitted(gvcid)) {
+            logger.warn("requested GVCID {} not permitted", rafStartInvocation.getRequestedGvcId());
+            sendNegativeStartResponse(rafStartInvocation.getInvokeId(), DIAG_START_INVALID_GVCID);
+            return;
+        }
         CcsdsTime start = CcsdsTime.fromSle(rafStartInvocation.getStartTime());
         CcsdsTime stop = CcsdsTime.fromSle(rafStartInvocation.getStopTime());
 
@@ -113,6 +127,7 @@ public class RcfServiceProvider extends RacfServiceProvider {
             }
 
             state = State.ACTIVE;
+            requestedGvcid = gvcid;
             r.setPositiveResult(BER_NULL);
 
             RcfStartReturn rsr = new RcfStartReturn();
@@ -134,6 +149,8 @@ public class RcfServiceProvider extends RacfServiceProvider {
         r.setNegativeResult(dcs);
         RcfStartReturn rsr = new RcfStartReturn();
         rsr.setPerformerCredentials(provider.getNonBindCredentials());
+        rsr.setInvokeId(invokeId);
+        rsr.setResult(r);
 
         logger.debug("Sending RafStartReturn {}", rsr);
         RcfProviderToUserPdu rptu = new RcfProviderToUserPdu();
@@ -257,10 +274,27 @@ public class RcfServiceProvider extends RacfServiceProvider {
 
     private void processRcfParameterInvocation(RcfGetParameterInvocation rcfGetParameterInvocation) {
         logger.debug("Received RcfGetParameterInvocation {}", rcfGetParameterInvocation);
+        provider.verifyNonBindCredentials(rcfGetParameterInvocation.getInvokerCredentials());
+        RcfGetParameterReturn ret = rcfParameters.processGetInvocation(rcfGetParameterInvocation, provider,
+                requestedGvcid);
+        ret.setPerformerCredentials(provider.getNonBindCredentials());
         RcfProviderToUserPdu rptu = new RcfProviderToUserPdu();
-        rptu.setRcfGetParameterReturn(rcfParameters.processGetInvocation(rcfGetParameterInvocation));
+        rptu.setRcfGetParameterReturn(ret);
 
         provider.sendMessage(rptu);
+    }
+
+    /**
+     * The service instance configuration that GET-PARAMETER reports and RCF-START checks; set it before the service
+     * is bound.
+     */
+    public RcfParameters getParameters() {
+        return rcfParameters;
+    }
+
+    private static GVCID gvcid(GvcId g) {
+        int vc = g.getVcId().getMasterChannel() != null ? -1 : g.getVcId().getVirtualChannel().intValue();
+        return new GVCID(g.getVersionNumber().intValue(), g.getSpacecraftId().intValue(), vc);
     }
 
     static class StatusReport {
