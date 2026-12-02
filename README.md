@@ -1,3 +1,7 @@
+This is a fork of [yamcs/jsle](https://github.com/yamcs/jsle) with interoperability fixes found by testing it
+against the ESA SLE API ([Xavjer/sleapi-j](https://github.com/Xavjer/sleapi-j)); see Changelog. Releases of the fork
+are versioned `<version>-xavjer.<n>` and published as GitHub releases (jar, sources, POM; workflow `release`).
+
 Java implementation for the CCSDS SLE (Space Link Extension) protocol.
 
 Currently implemented services are:
@@ -17,8 +21,13 @@ Currently implemented services are:
  
  The [yamcs-sle](http://github.com/yamcs) package is based on this library and  offers data links implementation that allow Yamcs to connect to SLE.
 
-TODO:
- add some automated tests
+## Building
+
+    mvn verify
+
+The tests connect a jsle user and a jsle provider without sockets (`src/test/java/org/yamcs/jsle/test`). The Java
+classes under `src/main/java-generated` are generated from the ASN.1 modules in `src/main/asn.1`; change the modules
+and run `scripts/generate-asn1.sh` (CI checks that they match).
  
  
 ## SLE to UDP bridge
