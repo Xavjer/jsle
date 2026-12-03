@@ -36,10 +36,13 @@ import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfProviderToUserPdu;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStartReturn;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturn;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnPduV2To4;
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnPduV6;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnV2To4;
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnV6;
 import ccsds.sle.transfer.service.rcf.structures.DiagnosticRcfGet;
 import ccsds.sle.transfer.service.rcf.structures.RcfGetParameter;
 import ccsds.sle.transfer.service.rcf.structures.RcfGetParameterV2To4;
+import ccsds.sle.transfer.service.rcf.structures.RcfGetParameterV6;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStatusReportInvocation;
 import ccsds.sle.transfer.service.rcf.structures.GvcId;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfSyncNotifyInvocation;
@@ -292,10 +295,29 @@ public class RcfServiceProvider extends RacfServiceProvider {
     }
 
     /**
-     * The PDU that carries the return in the given version: versions 2 to 4 have their own result CHOICE.
+     * The PDU that carries the return in the given version: versions 2 to 4 and 6 have their own result CHOICE.
      */
     static BerType forVersion(RcfGetParameterReturn ret, int version) {
-        if (version >= 5) {
+        if (version >= 6) {
+            RcfGetParameterReturnPduV6 pdu = new RcfGetParameterReturnPduV6();
+            pdu.setPerformerCredentials(ret.getPerformerCredentials());
+            pdu.setInvokeId(ret.getInvokeId());
+            RcfGetParameterReturnV6.Result r = new RcfGetParameterReturnV6.Result();
+            RcfGetParameter positive = ret.getResult().getPositiveResult();
+            RcfGetParameterV6 v6 = positive == null ? null : GetParameterVersions.toV6(positive);
+            if (v6 != null) {
+                r.setPositiveResult(v6);
+            } else if (ret.getResult().getNegativeResult() != null) {
+                r.setNegativeResult(ret.getResult().getNegativeResult());
+            } else {
+                DiagnosticRcfGet other = new DiagnosticRcfGet();
+                other.setCommon(new Diagnostics(127)); // other reason: no value this version can carry
+                r.setNegativeResult(other);
+            }
+            pdu.setResult(r);
+            return pdu;
+        }
+        if (version == 5) {
             RcfProviderToUserPdu rptu = new RcfProviderToUserPdu();
             rptu.setRcfGetParameterReturn(ret);
             return rptu;

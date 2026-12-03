@@ -33,6 +33,7 @@ import ccsds.sle.transfer.service.rcf.incoming.pdus.RcfUserToProviderPdu;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.FrameOrNotification;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturn;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnV2To4;
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnV6;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStartReturn;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStatusReportInvocation;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfSyncNotifyInvocation;
@@ -197,7 +198,21 @@ public class RcfServiceUserHandler extends RacfServiceUserHandler {
      */
     static RcfGetParameterReturn decodeGetParameterReturn(InputStream is, int version) throws IOException {
         RcfGetParameterReturn ret = new RcfGetParameterReturn();
-        if (version >= 5) {
+        if (version >= 6) {
+            RcfGetParameterReturnV6 v6 = new RcfGetParameterReturnV6();
+            v6.decode(is, false);
+            ret.setPerformerCredentials(v6.getPerformerCredentials());
+            ret.setInvokeId(v6.getInvokeId());
+            RcfGetParameterReturn.Result r = new RcfGetParameterReturn.Result();
+            if (v6.getResult().getPositiveResult() != null) {
+                r.setPositiveResult(GetParameterVersions.fromV6(v6.getResult().getPositiveResult()));
+            } else {
+                r.setNegativeResult(v6.getResult().getNegativeResult());
+            }
+            ret.setResult(r);
+            return ret;
+        }
+        if (version == 5) {
             ret.decode(is, false);
             return ret;
         }

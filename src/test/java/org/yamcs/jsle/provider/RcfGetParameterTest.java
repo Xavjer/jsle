@@ -20,6 +20,7 @@ import org.yamcs.jsle.test.Loopback;
 import org.yamcs.jsle.user.RcfServiceUserHandler;
 
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnPduV2To4;
+import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfGetParameterReturnPduV6;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfProviderToUserPdu;
 import ccsds.sle.transfer.service.rcf.outgoing.pdus.RcfStartReturn;
 import ccsds.sle.transfer.service.rcf.structures.GvcId;
@@ -39,7 +40,7 @@ public class RcfGetParameterTest {
      */
     @Test
     public void everyParameterHasItsValue() {
-        for (int version = 2; version <= 4; version++) {
+        for (int version = 2; version <= 5; version++) {
             Associations<RcfServiceUserHandler, RcfServiceProvider> rcf = Associations.rcf().bind(version);
 
             assertEquals(1L, value(rcf, ParameterName.bufferSize));
@@ -90,6 +91,49 @@ public class RcfGetParameterTest {
         }
         rcf.loop.complete(rcf.user.start(new GVCID(1, 200, 5)));
         assertEquals("1/200/5", gvcid(((RequestedGvcId) value(rcf, ParameterName.requestedGvcid)).getGvcid()));
+    }
+
+    /**
+     * J10: version 6 (CCSDS 911.2-B-4). The requested GVCID is a GvcId without 'undefined': before START the provider
+     * reports the first permitted GVCID. USLP channels (frame version 12, 16-bit spacecraft id) can be permitted and
+     * requested.
+     */
+    @Test
+    public void versionSix() {
+        Associations<RcfServiceUserHandler, RcfServiceProvider> rcf = Associations.rcf();
+        rcf.service.getParameters().addPermittedGvcid(new GVCID(12, 40000, 1));
+        rcf.service.getParameters().addPermittedGvcid(new GVCID(0, 100, 1));
+        rcf.bind(6);
+
+        assertEquals("12/40000/1", gvcid(((RequestedGvcId) value(rcf, ParameterName.requestedGvcid)).getGvcid()));
+        // on the wire a plain GvcId, which the version 5 type (a CHOICE) cannot decode
+        GvcId sent = Loopback.decode(rcf.loop.lastToUser(), new RcfGetParameterReturnPduV6()).getResult()
+                .getPositiveResult().getParReqGvcId().getParameterValue();
+        assertEquals(40000, sent.getSpacecraftId().intValue());
+        assertEquals(12, sent.getVersionNumber().intValue());
+
+        List<MasterChannelComposition> set = ((GvcIdSet) value(rcf, ParameterName.permittedGvcidSet))
+                .getMasterChannelComposition();
+        assertEquals(2, set.size());
+        assertEquals(12, set.get(0).getVersionNumber().intValue());
+        assertEquals(40000, set.get(0).getSpacecraftId().intValue());
+        assertEquals(2L, value(rcf, ParameterName.minReportingCycle));
+
+        rcf.loop.complete(rcf.user.start(new GVCID(0, 100, 1)));
+        assertEquals("0/100/1", gvcid(((RequestedGvcId) value(rcf, ParameterName.requestedGvcid)).getGvcid()));
+        rcf.loop.complete(rcf.user.stop());
+        rcf.loop.complete(rcf.user.start(new GVCID(12, 40000, 1)));
+        assertEquals("12/40000/1", gvcid(((RequestedGvcId) value(rcf, ParameterName.requestedGvcid)).getGvcid()));
+    }
+
+    /** J10: without permitted GVCIDs (any is accepted) version 6 has no requested GVCID to report before START. */
+    @Test
+    public void versionSixWithoutPermittedGvcids() {
+        Associations<RcfServiceUserHandler, RcfServiceProvider> rcf = Associations.rcf().bind(6);
+        assertTrue(rcf.loop.failure(rcf.user.getParameter(ParameterName.requestedGvcid.id())).toString()
+                .contains("other reason"));
+        rcf.loop.complete(rcf.user.start(new GVCID(12, 40000, 1)));
+        assertEquals("12/40000/1", gvcid(((RequestedGvcId) value(rcf, ParameterName.requestedGvcid)).getGvcid()));
     }
 
     @Test

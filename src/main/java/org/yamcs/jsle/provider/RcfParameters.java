@@ -39,7 +39,7 @@ import ccsds.sle.transfer.service.rcf.structures.TimeoutPeriod;
 import ccsds.sle.transfer.service.rcf.structures.VcId;
 
 /**
- * The RCF parameters a user can read with GET-PARAMETER (CCSDS 911.2-B-3 table 3-11).
+ * The RCF parameters a user can read with GET-PARAMETER (CCSDS 911.2-B-3 table 3-11, 911.2-B-4 for version 6).
  * <p>
  * The service instance configuration is set here; the values that change during the association (reporting cycle,
  * requested GVCID) and those of the provider (min-reporting-cycle, return-timeout-period) are taken from where they
@@ -190,10 +190,17 @@ public class RcfParameters {
                 break;
             case requestedGvcid:
                 RequestedGvcId requested = new RequestedGvcId();
-                if (requestedGvcid == null) {
-                    requested.setUndefined(BER_NULL);
-                } else {
+                if (requestedGvcid != null) {
                     requested.setGvcid(requestedGvcid.toRcf());
+                } else if (provider.getVersionNumber() < 6) {
+                    requested.setUndefined(BER_NULL);
+                } else if (!permittedGvcids.isEmpty()) {
+                    // version 6 has no 'undefined': before START the first permitted GVCID (911.2-B-4)
+                    requested.setGvcid(permittedGvcids.get(0).toRcf());
+                } else {
+                    // any GVCID is accepted: no first one to give
+                    notConfigured = true;
+                    break;
                 }
                 ParReqGvcId parReqGvcId = new ParReqGvcId();
                 parReqGvcId.setParameterName(pn);

@@ -14,11 +14,13 @@ import ccsds.sle.transfer.service.rcf.structures.MasterChannelComposition;
 import ccsds.sle.transfer.service.rcf.structures.MasterChannelCompositionV1To4;
 import ccsds.sle.transfer.service.rcf.structures.RcfGetParameter;
 import ccsds.sle.transfer.service.rcf.structures.RcfGetParameterV2To4;
+import ccsds.sle.transfer.service.rcf.structures.RcfGetParameterV6;
+import ccsds.sle.transfer.service.rcf.structures.RequestedGvcId;
 
 /**
- * Converts GET-PARAMETER results between the CHOICE of the current version (5) and those of the earlier versions,
- * which number their alternatives differently (CLTU 1 to 3) or have other types for some values (CLTU 4: the CLCW
- * parameters, RCF 2 to 4: the permitted GVCID set).
+ * Converts GET-PARAMETER results between the CHOICE of version 5 and those of the other versions, which number
+ * their alternatives differently (CLTU 1 to 3) or have other types for some values (CLTU 4: the CLCW parameters,
+ * RCF 2 to 4: the permitted GVCID set, RCF 6: the requested GVCID).
  * <p>
  * The providers build the version 5 result and convert it for the bound version; the users convert what they
  * received to version 5. The alternatives correspond one to one, except that the earlier versions cannot carry
@@ -620,6 +622,149 @@ public final class GetParameterVersions {
             x.setParameterName(p.getParClcwPhysicalChannel().getParameterName());
             x.setParameterValue(channel);
             r.setParClcwPhysicalChannel(x);
+            return r;
+        }
+        throw new SleException("no alternative selected in " + p);
+    }
+
+    /**
+     * The RcfGetParameterV6 alternative with the value of the given version 5 one; null for a requested GVCID that is
+     * 'undefined', which version 6 does not have (the provider reports the first permitted GVCID before START).
+     */
+    public static RcfGetParameterV6 toV6(RcfGetParameter p) {
+        RcfGetParameterV6 r = new RcfGetParameterV6();
+        if (p.getParBufferSize() != null) {
+            RcfGetParameterV6.ParBufferSize x = new RcfGetParameterV6.ParBufferSize();
+            x.setParameterName(p.getParBufferSize().getParameterName());
+            x.setParameterValue(p.getParBufferSize().getParameterValue());
+            r.setParBufferSize(x);
+            return r;
+        }
+        if (p.getParDeliveryMode() != null) {
+            RcfGetParameterV6.ParDeliveryMode x = new RcfGetParameterV6.ParDeliveryMode();
+            x.setParameterName(p.getParDeliveryMode().getParameterName());
+            x.setParameterValue(p.getParDeliveryMode().getParameterValue());
+            r.setParDeliveryMode(x);
+            return r;
+        }
+        if (p.getParLatencyLimit() != null) {
+            RcfGetParameter.ParLatencyLimit.ParameterValue v = p.getParLatencyLimit().getParameterValue();
+            RcfGetParameterV6.ParLatencyLimit.ParameterValue latency =
+                    new RcfGetParameterV6.ParLatencyLimit.ParameterValue();
+            latency.setOnline(v.getOnline());
+            latency.setOffline(v.getOffline());
+            RcfGetParameterV6.ParLatencyLimit x = new RcfGetParameterV6.ParLatencyLimit();
+            x.setParameterName(p.getParLatencyLimit().getParameterName());
+            x.setParameterValue(latency);
+            r.setParLatencyLimit(x);
+            return r;
+        }
+        if (p.getParMinReportingCycle() != null) {
+            RcfGetParameterV6.ParMinReportingCycle x = new RcfGetParameterV6.ParMinReportingCycle();
+            x.setParameterName(p.getParMinReportingCycle().getParameterName());
+            x.setParameterValue(p.getParMinReportingCycle().getParameterValue());
+            r.setParMinReportingCycle(x);
+            return r;
+        }
+        if (p.getParPermittedGvcidSet() != null) {
+            RcfGetParameterV6.ParPermittedGvcidSet x = new RcfGetParameterV6.ParPermittedGvcidSet();
+            x.setParameterName(p.getParPermittedGvcidSet().getParameterName());
+            x.setParameterValue(p.getParPermittedGvcidSet().getParameterValue());
+            r.setParPermittedGvcidSet(x);
+            return r;
+        }
+        if (p.getParReportingCycle() != null) {
+            RcfGetParameterV6.ParReportingCycle x = new RcfGetParameterV6.ParReportingCycle();
+            x.setParameterName(p.getParReportingCycle().getParameterName());
+            x.setParameterValue(p.getParReportingCycle().getParameterValue());
+            r.setParReportingCycle(x);
+            return r;
+        }
+        if (p.getParReqGvcId() != null) {
+            if (p.getParReqGvcId().getParameterValue().getGvcid() == null) {
+                return null;
+            }
+            RcfGetParameterV6.ParReqGvcId x = new RcfGetParameterV6.ParReqGvcId();
+            x.setParameterName(p.getParReqGvcId().getParameterName());
+            x.setParameterValue(p.getParReqGvcId().getParameterValue().getGvcid());
+            r.setParReqGvcId(x);
+            return r;
+        }
+        if (p.getParReturnTimeout() != null) {
+            RcfGetParameterV6.ParReturnTimeout x = new RcfGetParameterV6.ParReturnTimeout();
+            x.setParameterName(p.getParReturnTimeout().getParameterName());
+            x.setParameterValue(p.getParReturnTimeout().getParameterValue());
+            r.setParReturnTimeout(x);
+            return r;
+        }
+        throw new SleException("no alternative selected in " + p);
+    }
+
+    /**
+     * The version 5 alternative with the value of the given RcfGetParameterV6 one.
+     */
+    public static RcfGetParameter fromV6(RcfGetParameterV6 p) {
+        RcfGetParameter r = new RcfGetParameter();
+        if (p.getParBufferSize() != null) {
+            RcfGetParameter.ParBufferSize x = new RcfGetParameter.ParBufferSize();
+            x.setParameterName(p.getParBufferSize().getParameterName());
+            x.setParameterValue(p.getParBufferSize().getParameterValue());
+            r.setParBufferSize(x);
+            return r;
+        }
+        if (p.getParDeliveryMode() != null) {
+            RcfGetParameter.ParDeliveryMode x = new RcfGetParameter.ParDeliveryMode();
+            x.setParameterName(p.getParDeliveryMode().getParameterName());
+            x.setParameterValue(p.getParDeliveryMode().getParameterValue());
+            r.setParDeliveryMode(x);
+            return r;
+        }
+        if (p.getParLatencyLimit() != null) {
+            RcfGetParameterV6.ParLatencyLimit.ParameterValue v = p.getParLatencyLimit().getParameterValue();
+            RcfGetParameter.ParLatencyLimit.ParameterValue latency = new RcfGetParameter.ParLatencyLimit.ParameterValue();
+            latency.setOnline(v.getOnline());
+            latency.setOffline(v.getOffline());
+            RcfGetParameter.ParLatencyLimit x = new RcfGetParameter.ParLatencyLimit();
+            x.setParameterName(p.getParLatencyLimit().getParameterName());
+            x.setParameterValue(latency);
+            r.setParLatencyLimit(x);
+            return r;
+        }
+        if (p.getParMinReportingCycle() != null) {
+            RcfGetParameter.ParMinReportingCycle x = new RcfGetParameter.ParMinReportingCycle();
+            x.setParameterName(p.getParMinReportingCycle().getParameterName());
+            x.setParameterValue(p.getParMinReportingCycle().getParameterValue());
+            r.setParMinReportingCycle(x);
+            return r;
+        }
+        if (p.getParPermittedGvcidSet() != null) {
+            RcfGetParameter.ParPermittedGvcidSet x = new RcfGetParameter.ParPermittedGvcidSet();
+            x.setParameterName(p.getParPermittedGvcidSet().getParameterName());
+            x.setParameterValue(p.getParPermittedGvcidSet().getParameterValue());
+            r.setParPermittedGvcidSet(x);
+            return r;
+        }
+        if (p.getParReportingCycle() != null) {
+            RcfGetParameter.ParReportingCycle x = new RcfGetParameter.ParReportingCycle();
+            x.setParameterName(p.getParReportingCycle().getParameterName());
+            x.setParameterValue(p.getParReportingCycle().getParameterValue());
+            r.setParReportingCycle(x);
+            return r;
+        }
+        if (p.getParReqGvcId() != null) {
+            RequestedGvcId requested = new RequestedGvcId();
+            requested.setGvcid(p.getParReqGvcId().getParameterValue());
+            RcfGetParameter.ParReqGvcId x = new RcfGetParameter.ParReqGvcId();
+            x.setParameterName(p.getParReqGvcId().getParameterName());
+            x.setParameterValue(requested);
+            r.setParReqGvcId(x);
+            return r;
+        }
+        if (p.getParReturnTimeout() != null) {
+            RcfGetParameter.ParReturnTimeout x = new RcfGetParameter.ParReturnTimeout();
+            x.setParameterName(p.getParReturnTimeout().getParameterName());
+            x.setParameterValue(p.getParReturnTimeout().getParameterValue());
+            r.setParReturnTimeout(x);
             return r;
         }
         throw new SleException("no alternative selected in " + p);

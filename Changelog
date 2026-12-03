@@ -1,3 +1,14 @@
+Version 1.2.0-xavjer.3 released 03-Dec-2026 (fork Xavjer/jsle)
+SLE version 6 (CCSDS 911.1-B-5, 911.2-B-4, 912.1-B-5), found missing by the interoperability tests of Xavjer/sleapi-j
+6.1.0 (J10).
+- Provider: BIND accepts versions 2 to 6; it accepted 2 to 4 only, although the providers had the parameters of
+  version 5 already.
+- RCF: the GET-PARAMETER result of version 6 has the requested GVCID as a GvcId without 'undefined'
+  (RcfGetParameterReturnPduV6, converted by GetParameterVersions on both sides). Before the first RCF-START the
+  provider reports the first permitted GVCID in version 6, or 'other reason' while none is configured.
+- USLP channels (frame version 12, 16-bit spacecraft id) can be permitted and requested. Version 6 widens the GVCID
+  ranges only, which BER encodes with the version 5 types.
+
 Version 1.2.0-xavjer.2 released 02-Dec-2026 (fork Xavjer/jsle)
 Found by the interoperability tests of Xavjer/sleapi-j with 1.2.0-xavjer.1.
 - RAF, RCF provider: the status reports said 0 frames delivered; the counters were never increased. They count the

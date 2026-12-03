@@ -217,7 +217,7 @@ public class SleProvider extends ChannelInboundHandlerAdapter {
         verifyBindCredentials(bindInvocation.getInvokerCredentials());
 
         int version = bindInvocation.getVersionNumber().intValue();
-        if (version < 2 || version > 4) {
+        if (version < 2 || version > 6) {
             logger.warn("SLE version {}, not supported", version);
             sendNegativeBindResult(2); // version not supported
             return;

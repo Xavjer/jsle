@@ -22,6 +22,7 @@ EXPORTS AntennaId
 , Notification
 , RcfGetParameter
 , RcfGetParameterV2To4
+, RcfGetParameterV6
 , RcfParameterName
 , RcfProductionStatus
 , SymbolLockStatus
@@ -153,6 +154,51 @@ RcfGetParameter ::= CHOICE
 , parReqGvcId [5] SEQUENCE
  { parameterName ParameterName (requestedGvcid)
  , parameterValue RequestedGvcId
+ }
+, parReturnTimeout [6] SEQUENCE
+ { parameterName ParameterName (returnTimeoutPeriod)
+ , parameterValue TimeoutPeriod
+ }
+}
+-- GET-PARAMETER result of version 6 (CCSDS 911.2-B-4): the alternatives of
+-- version 5; the requested GVCID is a GvcId without the 'undefined' choice.
+-- Version 6 also widens GvcId (spacecraftId 0 .. 65535, versionNumber 0, 1
+-- and 12 for USLP) and MasterChannelComposition; BER encodes INTEGER values
+-- of any range the same way, so the version 5 types carry them.
+RcfGetParameterV6 ::= CHOICE
+{ parBufferSize [0] SEQUENCE
+ { parameterName ParameterName (bufferSize)
+ , parameterValue IntPosShort
+ -- bufferSize in number of invocations
+ -- that can be held in buffer
+ }
+, parDeliveryMode [1] SEQUENCE
+ { parameterName ParameterName (deliveryMode)
+ , parameterValue RcfDeliveryMode
+ }
+, parLatencyLimit [2] SEQUENCE
+ { parameterName ParameterName (latencyLimit)
+ , parameterValue CHOICE
+ { online [0] IntPosShort
+ -- latencyLimit in seconds
+ , offline [1] NULL
+ }
+ }
+, parMinReportingCycle [7] SEQUENCE
+ { parameterName ParameterName (minReportingCycle)
+ , parameterValue IntPosShort (1 .. 600)
+ }
+, parPermittedGvcidSet [3] SEQUENCE
+ { parameterName ParameterName (permittedGvcidSet)
+ , parameterValue GvcIdSet
+ }
+, parReportingCycle [4] SEQUENCE
+ { parameterName ParameterName (reportingCycle)
+ , parameterValue CurrentReportingCycle
+ }
+, parReqGvcId [5] SEQUENCE
+ { parameterName ParameterName (requestedGvcid)
+ , parameterValue GvcId
  }
 , parReturnTimeout [6] SEQUENCE
  { parameterName ParameterName (returnTimeoutPeriod)
